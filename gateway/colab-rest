@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""官方 Colab CLI 的入口。设了 COLAB_REST_ALLOCATION=1 时，改用官方 REST 接口申请和释放显卡。
+把网关的 COLAB_BIN 指到这个文件；它要和 colab_rest_backend.py 在同一个目录。
+第一行的 python3 必须是装了 google-colab-cli 的那个，用虚拟环境时改成它的完整路径。"""
+import os
+
+from colab_cli.cli import main
+from colab_cli.client import Client
+
+if os.environ.get("COLAB_REST_ALLOCATION") == "1":
+    from colab_rest_backend import install
+    install(Client)
+main()

@@ -1,0 +1,690 @@
+id: moss-image
+title: Shared L4 · MOSS Image / Krea 2 Turbo / Anything V5
+accelerator: L4
+comfyui:
+  repo: https://github.com/comfyanonymous/ComfyUI
+  commit: 908b255d84823bcd8449ce149bdd1ef3706a6490
+  args:
+  - --preview-method
+  - auto
+  - --reserve-vram
+  - '0.2'
+  settings:
+    Comfy.LinkRenderMode: 2
+  env:
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    CUDA_MODULE_LOADING: LAZY
+    TORCH_CUDNN_V8_API: '1'
+    TORCH_ALLOW_TF32_CUBLAS_OVERRIDE: '1'
+frontend:
+  package: comfyui-frontend-package==1.62.3
+model_aliases:
+  moss_image_sft_int8_convrot.safetensors: sft-bf16
+  qwen3.5_9b_w4a8_gptq.safetensors: te-int8
+  qwen3.5_9b_bf16.safetensors: te-int8
+  flux2-vae_small.safetensors: vae
+  moss_image_base_int8_convrot.safetensors: base-bf16
+  darask0_moss_sft_4step_dmad_lora.safetensors: akhaliq-4step-v2
+models:
+- id: deband-int8
+  dest: diffusion_models/moss_image_sft_deband_int8_convrot.safetensors
+  url: hf://MATLOWAI/MOSS-Image-SFT-DeBand-int8/moss_image_sft_deband_int8_convrot.safetensors
+  license: apache-2.0
+  sha256: 25082f19aaa11a4ebb3309080b5dd8bce59f0557bfd542976a7d6287e4869634
+  size_gb: 5.41
+  core: true
+- id: deband-plus-int8
+  dest: diffusion_models/moss_image_sft_deband_plus_int8_convrot.safetensors
+  url: hf://MATLOWAI/MOSS-Image-SFT-DeBand-int8/moss_image_sft_deband_plus_int8_convrot.safetensors
+  license: apache-2.0
+  sha256: da4e363d8206f41ffacf95787d7e0a67414dc3adb0636f27de338071d85f9cb5
+  size_gb: 5.41
+- id: deband-fast-int8
+  dest: diffusion_models/moss_image_sft_deband_fast_dmd035_int8_convrot.safetensors
+  url: hf://MATLOWAI/MOSS-Image-SFT-DeBand-int8/moss_image_sft_deband_fast_dmd035_int8_convrot.safetensors
+  license: apache-2.0
+  sha256: ae5470cc8afb6a1b632d19ad28156c47ce9631fdceb69f3239ccceccd03a1e33
+  size_gb: 5.41
+- id: te-int8
+  dest: text_encoders/qwen3.5_9b_int8_convrot.safetensors
+  url: hf://Comfy-Org/MOSS-Image/text_encoders/qwen3.5_9b_int8_convrot.safetensors
+  license: apache-2.0
+  sha256: 32e3787472f708fa5f83624acbf5ef23f7fc89c439e05065ea57cfe5a97f025a
+  size_gb: 9.75
+  core: true
+- id: vae
+  dest: vae/flux2-vae.safetensors
+  url: hf://Comfy-Org/MOSS-Image/vae/flux2-vae.safetensors
+  license: apache-2.0
+  sha256: 868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3
+  size_gb: 0.34
+  core: true
+- id: sft-bf16
+  dest: diffusion_models/moss_image_sft_bf16.safetensors
+  url: hf://Comfy-Org/MOSS-Image/diffusion_models/moss_image_sft_bf16.safetensors
+  license: apache-2.0
+  sha256: f96738d8116d78b7316b57c663d8c98591ddafab7488f48e3099b7655e34ab6f
+  size_gb: 10.16
+- id: base-bf16
+  dest: diffusion_models/moss_image_base_bf16.safetensors
+  url: hf://Comfy-Org/MOSS-Image/diffusion_models/moss_image_base_bf16.safetensors
+  license: apache-2.0
+  sha256: cacd158728a1fb9e57c408a922b54752ec71fceb566b3821269927964e62b41f
+  size_gb: 10.16
+- id: akhaliq-4step-v2
+  dest: loras/moss_image_sft_4step_v2.0.safetensors
+  url: hf://akhaliq/MOSS-Image-SFT-4-steps/moss_image_sft_4step_v2.0.safetensors
+  license: apache-2.0
+  sha256: 154c7f1455c3bf9925945c2f1ea2e4f09d0d0c67256081384a094b2b585f913f
+  size_gb: 1.19
+- id: kijai-4step-v2
+  dest: loras/moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors
+  url: hf://Kijai/MOSS-image_experimental/loras/moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors
+  license: unspecified (link-only, never mirrored)
+  sha256: 632ff58fba4b09893ba591c043f447240768cf9ac989e12bffa25f5d684b6616
+  size_gb: 0.33
+- id: lodestones-8step-as-lora
+  dest: loras/lodestones_moss_sft_8step_dmd_lora_latest.safetensors
+  url: hf://lodestones/MOSS-Image-SFT-8-steps-dmd/lora_latest.safetensors
+  license: apache-2.0
+  sha256: be82ab2bef78194651815bb6de443cec67553e01c14559f2ad365449445f0452
+  size_gb: 1.19
+- id: deband-l37-41
+  dest: loras/moss_image_sft_banding_fix_L37-41_bf16.safetensors
+  url: hf://MATLOWAI/MOSS-Image-SFT-DeBand/moss_image_sft_banding_fix_L37-41_bf16.safetensors
+  license: apache-2.0
+  sha256: 01329abd340dd9cf55677381a11558fe5307c7fd648f1988b441172fbbd86fd5
+  size_gb: 1.13
+- id: deband-l32-36
+  dest: loras/moss_image_sft_banding_fix_L32-36_extra_bf16.safetensors
+  url: hf://MATLOWAI/MOSS-Image-SFT-DeBand/moss_image_sft_banding_fix_L32-36_extra_bf16.safetensors
+  license: apache-2.0
+  sha256: 7f6e43c7566b0c04ad9772cf3efdf9da973b65e242d1a384b17e8db91a6337cd
+  size_gb: 1.13
+- id: chinoll-edit-patch
+  dest: model_patches/moss_image_edit.safetensors
+  url: hf://chinoll/Moss-Image-Edit/adapter_model.safetensors
+  license: unspecified (link-only, never mirrored)
+  sha256: 17a48b8c605dcffdedb92a2b887d18cf316505be90802717669fb6556098dcdf
+  size_gb: 0.3
+- id: vae-small
+  dest: vae/flux2-vae_small.safetensors
+  url: hf://Comfy-Org/MOSS-Image@2929efe3cdd506c0a430bcfca70a9a8d805cc095/vae/flux2-vae_small.safetensors
+  license: apache-2.0
+  sha256: d8d52ba036475f5fb07c8b435e176d3d97ebfa82f0d1a1c317f9cc1e25bd013b
+  size_gb: 0.232
+  core: true
+- id: moss-edit-lora
+  dest: loras/moss_image_edit_lora_rank_64_bf16.safetensors
+  url: hf://Comfy-Org/MOSS-Image@2929efe3cdd506c0a430bcfca70a9a8d805cc095/loras/moss_image_edit_lora_rank_64_bf16.safetensors
+  license: apache-2.0
+  sha256: 17a48b8c605dcffdedb92a2b887d18cf316505be90802717669fb6556098dcdf
+  size_gb: 0.277
+  core: true
+- id: krea-turbo
+  dest: diffusion_models/krea2_turbo_int8_convrot.safetensors
+  url: hf://Comfy-Org/Krea-2@588feaf955b08b9ac4723eeb751752ab045dba71/diffusion_models/krea2_turbo_int8_convrot.safetensors
+  size_gb: 13.493
+  sha256: 8e4eeda70dd5037ab1ba2bef6b417f9f901e26093117cf397f741fc1fdaaf3f1
+  license: Krea 2 Community License
+  core: true
+- id: krea-te
+  dest: text_encoders/qwen3vl_4b_fp8_scaled.safetensors
+  url: hf://Comfy-Org/Krea-2@588feaf955b08b9ac4723eeb751752ab045dba71/text_encoders/qwen3vl_4b_fp8_scaled.safetensors
+  size_gb: 5.242
+  sha256: 54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094
+  license: Krea 2 Community License
+  core: true
+- id: krea-vae
+  dest: vae/qwen_image_vae.safetensors
+  url: hf://Comfy-Org/Krea-2@588feaf955b08b9ac4723eeb751752ab045dba71/vae/qwen_image_vae.safetensors
+  size_gb: 0.254
+  sha256: a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f
+  license: Krea 2 Community License
+  core: true
+- id: anything-v5
+  dest: checkpoints/anything-v5-PrtRE.safetensors
+  url: hf://jackson885/anything-v5-PrtRE/anything-v5-PrtRE.safetensors
+  size_gb: 2.133
+  sha256: 7f96a1a9ca9b3a3242a9ae95d19284f0d2da8d5282b42d2d974398bf7663a252
+  license: openrail
+  core: true
+- id: krea-darkbrush
+  dest: loras/krea2_darkbrush.safetensors
+  url: hf://Comfy-Org/Krea-2@588feaf955b08b9ac4723eeb751752ab045dba71/loras/krea2_darkbrush.safetensors
+  size_gb: 0.469
+  sha256: f47c4316dd93af66e0518c93b582f459571d4925b519133770c73a52cd5db7c6
+  license: Krea 2 Community License
+  core: true
+- id: seedvr2-7b-int8
+  dest: diffusion_models/seedvr2_7b_int8_convrot.safetensors
+  url: hf://Comfy-Org/SeedVR2@a31b4bb015e3c4c5e0f518cfbe071c808e3929ce/diffusion_models/seedvr2_7b_int8_convrot.safetensors
+  license: apache-2.0
+  sha256: 5aa0d25fc9d35e449b659d0c9a5dcb22e2a4fa04032101b95a39da42b32c1be6
+  size_gb: 8.335
+- id: seedvr2-vae
+  dest: vae/seedvr2_ema_vae_fp16.safetensors
+  url: hf://Comfy-Org/SeedVR2@a31b4bb015e3c4c5e0f518cfbe071c808e3929ce/vae/seedvr2_ema_vae_fp16.safetensors
+  license: apache-2.0
+  sha256: 20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1
+  size_gb: 0.501
+- id: birefnet-v2
+  dest: background_removal/birefnet_v2_dis5k_bf16.safetensors
+  url: hf://Comfy-Org/BiRefNet-v2@cdde562a53680d340ea4ce19dd645c9b4d5079ea/background_removal/birefnet_v2_dis5k_bf16.safetensors
+  license: other
+  sha256: 173c6334faa6e6622a08fbc7ecc69187ccf797323006be9cd51aae31d85a18e1
+  size_gb: 0.625
+- id: qwen21
+  dest: diffusion_models/qwen_image_2.1_int8_convrot.safetensors
+  url: hf://Comfy-Org/Qwen-Image-2.1@aacf31a6d48e707f352ecba714cee0680da3479b/diffusion_models/qwen_image_2.1_int8_convrot.safetensors
+  license: Qwen Research License (non-commercial)
+  sha256: cb74113cb03faecd79611b01fd7fd642f0aa60d6f0b95086abee214d75eaa57d
+  size_gb: 7.257
+- id: qwen21-turbo
+  dest: diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors
+  url: hf://Comfy-Org/Qwen-Image-2.1@aacf31a6d48e707f352ecba714cee0680da3479b/diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors
+  license: Qwen Research License (non-commercial)
+  sha256: 8144a0182964aa8403ad6dbc011db837304167d235161b9aabaa8532e967314c
+  size_gb: 7.257
+- id: qwen21-te
+  dest: text_encoders/qwen3vl_8b_int8_convrot.safetensors
+  url: hf://Comfy-Org/Qwen-Image-2.1@aacf31a6d48e707f352ecba714cee0680da3479b/text_encoders/qwen3vl_8b_int8_convrot.safetensors
+  license: Qwen Research License (non-commercial)
+  sha256: 8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f
+  size_gb: 9.351
+- id: qwen21-vae
+  dest: vae/qwen_image_2.1_vae_bf16.safetensors
+  url: hf://Comfy-Org/Qwen-Image-2.1@aacf31a6d48e707f352ecba714cee0680da3479b/vae/qwen_image_2.1_vae_bf16.safetensors
+  license: Qwen Research License (non-commercial)
+  sha256: bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9
+  size_gb: 0.676
+- id: klein-4b
+  dest: diffusion_models/flux-2-klein-4b-fp8.safetensors
+  url: hf://black-forest-labs/FLUX.2-klein-4b-fp8@5b4408e59397a4a37ccb46afe426d8ed86379441/flux-2-klein-4b-fp8.safetensors
+  license: apache-2.0
+  sha256: 97ed34fe0567e436200f2faee3939b88f2b5d99f8af2a4dc16532c4245c0ccb6
+  size_gb: 4.071
+- id: qwen3-4b-fp8
+  dest: text_encoders/qwen_3_4b_fp8_mixed.safetensors
+  url: hf://Comfy-Org/z_image_turbo@6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors
+  license: apache-2.0
+  sha256: 72450b19758172c5a7273cf7de729d1c17e7f434a104a00167624cba94f68f15
+  size_gb: 5.632
+- id: zimage-turbo
+  dest: diffusion_models/z_image_turbo_int8_convrot.safetensors
+  url: hf://Comfy-Org/z_image_turbo@6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors
+  license: apache-2.0
+  sha256: be517ebd47c912a5626a588e1aeea43e6be4a43c0cdcd2b48a2a780d9f358635
+  size_gb: 6.201
+- id: zimage-vae
+  dest: vae/ae.safetensors
+  url: hf://Comfy-Org/z_image_turbo@6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/vae/ae.safetensors
+  license: apache-2.0
+  sha256: afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38
+  size_gb: 0.335
+- id: zimage-control
+  dest: model_patches/Z-Image-Turbo-Fun-Controlnet-Union-2.1-2602-8steps.safetensors
+  url: hf://alibaba-pai/Z-Image-Turbo-Fun-Controlnet-Union-2.1@5155fc56d17821007d6f62ac192c09e0f0e72016/Z-Image-Turbo-Fun-Controlnet-Union-2.1-2602-8steps.safetensors
+  license: apache-2.0
+  sha256: d1251cc7bc3486bc61d25c3be498ef394c31c85ddf4ee9137d2e933411f4a689
+  size_gb: 6.712
+- id: sdpose
+  dest: checkpoints/sdpose_wholebody_fp16.safetensors
+  url: hf://Comfy-Org/SDPose@acb43fbe8142b54d9ebd52b720b81dd4e14c8d81/checkpoints/sdpose_wholebody_fp16.safetensors
+  license: mit
+  sha256: 63d01f9a7494560693b24767f4469d59c9d3266b31ff0a253e74d1e611442721
+  size_gb: 1.917
+- id: anima-turbo
+  dest: diffusion_models/anima-turbo-v1.2b.safetensors
+  url: hf://circlestone-labs/Anima@1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101/split_files/diffusion_models/anima-turbo-v1.2b.safetensors
+  license: CircleStone Labs Non-Commercial License
+  sha256: 15e47432107d9786008f9f0e0825b84db65f5b1a83f9cb6bdae08bd612abc25e
+  size_gb: 4.182
+- id: anima-te
+  dest: text_encoders/qwen_3_06b_base.safetensors
+  url: hf://circlestone-labs/Anima@1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101/split_files/text_encoders/qwen_3_06b_base.safetensors
+  license: CircleStone Labs Non-Commercial License
+  sha256: cd2a512003e2f9f3cd3c32a9c3573f820bb28c940f73c57b1ddaa983d9223eba
+  size_gb: 1.192
+custom_nodes:
+- id: moss-image-edit
+  url: https://github.com/Chenkin-x/ComfyUI-Moss-Image-Edit
+  license: GPL-3.0
+workflows:
+# 每次开机都装的只有这一组：默认画风（Krea 2）和默认改图（Qwen 2.1 快速版）。其余第一次用到再下载。
+- id: studio-daily
+  title: Daily · Krea 2 Turbo + Qwen Image 2.1 Turbo (Studio)
+  source: https://huggingface.co/Comfy-Org/Qwen-Image-2.1
+  license: MIT templates; model Qwen Research License
+  file: workflows/studio_edit_qwen_turbo.json
+  app:
+    inputs:
+    - - 470
+      - image
+    outputs:
+    - 461
+  models: [krea-turbo, krea-te, krea-vae, krea-darkbrush, qwen21-turbo, qwen21-te, qwen21-vae]
+- id: studio-moss-edit
+  title: MOSS Image edit (Studio)
+  optional: true
+  source: https://docs.comfy.org/tutorials/image/moss-image/moss-image
+  license: MIT templates; model Apache-2.0
+  file: workflows/official_moss_t2i.json
+  app: {inputs: [[18, text]], outputs: [9]}
+  models: [sft-bf16, te-int8, vae-small, moss-edit-lora]
+- id: studio-anything
+  title: Anything V5 (Studio)
+  optional: true
+  source: https://huggingface.co/jackson885/anything-v5-PrtRE
+  license: openrail
+  file: workflows/official_moss_t2i.json
+  app: {inputs: [[18, text]], outputs: [9]}
+  models: [anything-v5]
+- id: studio-edit-qwen
+  title: Qwen Image 2.1 edit (Studio)
+  optional: true
+  source: https://huggingface.co/Comfy-Org/Qwen-Image-2.1
+  license: MIT templates; model Qwen Research License
+  file: workflows/studio_edit_qwen.json
+  upstream_url: https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/image_qwen_image_2_1_image_edit.json
+  upstream_sha256: 4cd4f972f6d4d6b0c2cf618f1edc4e5701643aeedf020113ed155c9401020470
+  app:
+    inputs: [[470, "image"]]
+    outputs: [461]
+  models: [qwen21, qwen21-te, qwen21-vae]
+- id: studio-edit-qwen-turbo
+  title: Qwen Image 2.1 Turbo edit (Studio)
+  optional: true
+  source: https://huggingface.co/Comfy-Org/Qwen-Image-2.1
+  license: MIT templates; model Qwen Research License
+  file: workflows/studio_edit_qwen_turbo.json
+  upstream_url: https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/image_qwen_image_2_1_turbo_image_edit.json
+  upstream_sha256: 06421029ec18f73f763500abfe681a64c7f8a120762aa4d23bfd5fd3956fb258
+  app:
+    inputs: [[470, "image"]]
+    outputs: [461]
+  models: [qwen21-turbo, qwen21-te, qwen21-vae]
+- id: studio-edit-klein
+  title: FLUX.2 Klein 4B edit (Studio)
+  optional: true
+  source: https://huggingface.co/black-forest-labs/FLUX.2-klein-4b-fp8
+  license: apache-2.0
+  file: workflows/studio_edit_klein.json
+  upstream_url: https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/image_flux2_klein_image_edit_4b_distilled.json
+  upstream_sha256: 057c07ec9e0b639fc445746f65f14100b273999d7638931fc9197f42cc280f2e
+  app:
+    inputs: [[76, "image"]]
+    outputs: [9]
+  models: [klein-4b, qwen3-4b-fp8, vae]
+- id: studio-fast-t2i
+  title: Z-Image Turbo int8 (Studio)
+  optional: true
+  source: https://huggingface.co/Comfy-Org/z_image_turbo
+  license: apache-2.0
+  file: workflows/studio_fast_t2i.json
+  upstream_url: https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/image_z_image_turbo_int8.json
+  upstream_sha256: 50627ccb3305422ba9298287ecec6be8cbf937307aac7face0a65cf9cae1de48
+  app:
+    inputs: []
+    outputs: [9]
+  models: [zimage-turbo, qwen3-4b-fp8, zimage-vae]
+- id: studio-control
+  title: Z-Image Turbo pose / line control (Studio)
+  optional: true
+  source: https://huggingface.co/alibaba-pai/Z-Image-Turbo-Fun-Controlnet-Union-2.1
+  license: apache-2.0
+  file: workflows/studio_control.json
+  upstream_url: https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/image_z_image_turbo_fun_union_controlnet.json
+  upstream_sha256: 09ceb04829cfa0185f31f0bc9a01634602f74a9a280a4b8e6c206ab6aa559afb
+  app:
+    inputs: [[58, "image"]]
+    outputs: [9]
+  models: [zimage-turbo, qwen3-4b-fp8, zimage-vae, zimage-control]
+- id: studio-anima
+  title: Anima Turbo anime text to image (Studio)
+  optional: true
+  source: https://huggingface.co/circlestone-labs/Anima
+  license: MIT templates; model CircleStone Labs Non-Commercial License
+  file: workflows/studio_anima_t2i.json
+  upstream_url: https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/image_anima_base_v1.json
+  upstream_sha256: 5b4202bac676961b07ab41397c97b0c15d2929e8b56ac3f4b2f2bd38ec1b4897
+  app:
+    inputs: []
+    outputs: [46]
+  models: [anima-turbo, anima-te, krea-vae]
+- id: studio-pose
+  title: SDPose image to pose (Studio)
+  optional: true
+  source: https://huggingface.co/Comfy-Org/SDPose
+  license: mit
+  file: workflows/studio_pose.json
+  upstream_url: https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/utility_sdpose_ood_image_to_pose.json
+  upstream_sha256: eb3bf452520906539e97cc0968458c8c735f7169e53941993b70a4184d0b8cca
+  app:
+    inputs: [[667, "image"]]
+    outputs: [669]
+  models: [sdpose]
+- id: studio-upscale
+  title: SeedVR2 7B int8 upscale (Studio)
+  optional: true
+  source: https://huggingface.co/Comfy-Org/SeedVR2
+  license: apache-2.0
+  file: workflows/studio_upscale.json
+  upstream_url: https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/utility_seedvr2_7b_int8_upscale_image.json
+  upstream_sha256: 7adfee6658f29aa8ceec1a7f4acb4826de064152358f040ac460535efcdf1448
+  app:
+    inputs:
+    - - 1
+      - image
+    outputs:
+    - 9
+  models: [seedvr2-7b-int8, seedvr2-vae]
+- id: studio-cutout
+  title: BiRefNet v2 background removal (Studio)
+  optional: true
+  source: https://huggingface.co/Comfy-Org/BiRefNet-v2
+  license: MIT templates; model other
+  file: workflows/studio_cutout.json
+  upstream_url: https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/utility_birefnet_v2_remove_background.json
+  upstream_sha256: c1c7b5b662beacb481a306c15a0d0cbdd7be169b28aa782baef768167aff075e
+  app:
+    inputs:
+    - - 17
+      - image
+    outputs:
+    - 22
+  models: [birefnet-v2]
+- id: matlowai-deband-int8
+  title: DeBand int8 merged checkpoints (25 / Fast 10 steps)
+  optional: true
+  source: https://huggingface.co/MATLOWAI/MOSS-Image-SFT-DeBand-int8
+  license: Apache-2.0
+  file: workflows/matlowai_deband_int8.json
+  upstream_url: https://huggingface.co/MATLOWAI/MOSS-Image-SFT-DeBand-int8/resolve/main/workflows/moss_deband_int8.json
+  upstream_sha256: 3fb36959a80ce050c3970ea5a0a72e8bd518e1cecd0e492e472cc53cbdfc13dd
+  models:
+  - deband-int8
+  - deband-plus-int8
+  - deband-fast-int8
+  - te-int8
+  - vae
+  app:
+    inputs:
+    - - 6
+      - value
+    - - 1
+      - choice
+    - - 14
+      - value
+    - - 15
+      - width
+    - - 15
+      - height
+    outputs:
+    - 18
+- id: akhaliq-4step
+  title: Fast · 4-step turbo LoRA (akhaliq)
+  source: https://huggingface.co/akhaliq/MOSS-Image-SFT-4-steps
+  license: Apache-2.0 (redistributable)
+  file: workflows/akhaliq_moss-image-4step-turbo.json
+  upstream_url: https://huggingface.co/akhaliq/MOSS-Image-SFT-4-steps/resolve/main/comfyui/moss-image-4step-turbo.json
+  upstream_sha256: 1c4d3068ed98c518fcd0c6d716ab2aa30d101ae3d579c54c04e8e08216ee1bdf
+  models:
+  - sft-bf16
+  - te-int8
+  - vae
+  - akhaliq-4step-v2
+  app:
+    inputs:
+    - - 3
+      - text
+    - - 4
+      - text
+    - - 6
+      - width
+    - - 6
+      - height
+    - - 7
+      - seed
+    outputs:
+    - 9
+- id: official-t2i
+  title: Quality · official Text to Image (Comfy-Org)
+  source: https://docs.comfy.org/tutorials/image/moss-image/moss-image
+  license: MIT templates; model Apache-2.0
+  file: workflows/official_moss_t2i.json
+  upstream_url: https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/image_moss_image_t2i.json
+  upstream_sha256: 91d76c158a1e427c09904c6222978065c1ed965c8b3f40ae323e649808af2198
+  models:
+  - sft-bf16
+  - te-int8
+  - vae
+  app: &id001
+    inputs:
+    - - 18
+      - value
+    - - 18
+      - text
+    - - 18
+      - switch
+    - - 18
+      - width
+    - - 18
+      - height
+    - - 18
+      - seed
+    outputs:
+    - 9
+- id: official-layout
+  title: Layout · official Layout-Guided (Comfy-Org)
+  source: https://docs.comfy.org/tutorials/image/moss-image/moss-image
+  license: MIT/Apache-2.0
+  file: workflows/official_moss_t2i_bboxes.json
+  upstream_url: https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/image_moss_image_t2i_bboxes.json
+  upstream_sha256: 225aa1c2831bc24083971099d1d6e756f6930e4e7a225268ee95b9ec808fad2c
+  models:
+  - sft-bf16
+  - te-int8
+  - vae
+  app:
+    inputs:
+    - - 18
+      - value
+    - - 18
+      - text
+    outputs:
+    - 9
+- id: matlowai-presets
+  title: Default · DeBand banding-fix LoRAs on SFT bf16 (+ DMD/4-step fast modes)
+  source: https://huggingface.co/MATLOWAI/MOSS-Image-SFT-DeBand
+  license: Apache-2.0
+  file: workflows/matlowai_banding_fix_presets.json
+  upstream_url: https://huggingface.co/MATLOWAI/MOSS-Image-SFT-DeBand/resolve/main/workflows/moss_banding_fix_presets.json
+  upstream_sha256: 7183c0d2f921c41cc76e94be96666f561e3c43d6d3136aa4134d320f8c34a76b
+  models:
+  - sft-bf16
+  - te-int8
+  - vae
+  - deband-l37-41
+  - deband-l32-36
+  - lodestones-8step-as-lora
+  - akhaliq-4step-v2
+  overrides:
+  - node: 1
+    widget_index: 0
+    value: Fast · fix + lodestones DMD 0.35 · 10 steps
+  - node: 1
+    widget_index: 1
+    value: 3
+  app:
+    inputs:
+    - - 6
+      - value
+    - - 8
+      - text
+    - - 1
+      - choice
+    - - 22
+      - value
+    - - 23
+      - width
+    - - 23
+      - height
+    - - 23
+      - batch_size
+    outputs:
+    - 26
+- id: matlowai-img2img
+  title: Img2Img · DeBand LoRAs on SFT bf16 with Denoise
+  source: https://huggingface.co/MATLOWAI/MOSS-Image-SFT-DeBand
+  license: Apache-2.0
+  file: workflows/matlowai_img2img.json
+  upstream_url: https://huggingface.co/MATLOWAI/MOSS-Image-SFT-DeBand/resolve/main/workflows/moss_banding_fix_presets.json
+  upstream_sha256: 2cd92d573123400d6ea08ff223d011efc998c3e5d8116ac8ade9eee3f51cf989
+  models:
+  - sft-bf16
+  - te-int8
+  - vae
+  - deband-l37-41
+  - deband-l32-36
+  - lodestones-8step-as-lora
+  - akhaliq-4step-v2
+  overrides:
+  - node: 1
+    widget_index: 0
+    value: Fast · fix + lodestones DMD 0.35 · 10 steps
+  - node: 1
+    widget_index: 1
+    value: 3
+  app:
+    inputs:
+    - - 30
+      - image
+    - - 6
+      - value
+    - - 8
+      - text
+    - - 20
+      - denoise
+    - - 1
+      - choice
+    - - 22
+      - value
+    outputs:
+    - 26
+- id: kijai-4step
+  title: Fast · Kijai 4-step LoRA v2 (akhaliq graph, LoRA swapped)
+  source: https://huggingface.co/akhaliq/MOSS-Image-SFT-4-steps
+  license: workflow Apache-2.0; LoRA unspecified (link-only)
+  url: https://huggingface.co/akhaliq/MOSS-Image-SFT-4-steps/resolve/main/comfyui/moss-image-4step-turbo.json
+  upstream_sha256: 1c4d3068ed98c518fcd0c6d716ab2aa30d101ae3d579c54c04e8e08216ee1bdf
+  optional: true
+  models:
+  - sft-bf16
+  - te-int8
+  - vae
+  - kijai-4step-v2
+  overrides:
+  - node: 12
+    widget_index: 0
+    value: moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors
+  app:
+    inputs:
+    - - 3
+      - text
+    - - 6
+      - width
+    - - 6
+      - height
+    - - 7
+      - seed
+    outputs:
+    - 9
+- id: official-base-t2i
+  title: Base · official Base Text to Image
+  source: https://docs.comfy.org/tutorials/image/moss-image/moss-image
+  license: MIT/Apache-2.0
+  file: workflows/official_moss_base_t2i.json
+  upstream_url: https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/templates/image_moss_image_base_t2i.json
+  upstream_sha256: 79f897bcc9d8ae049f731f633110b6b919042198575cf7794ed9e023055c540a
+  optional: true
+  models:
+  - base-bf16
+  - te-int8
+  - vae
+  app: *id001
+- id: chinoll-edit-single
+  title: Edit · single reference (chinoll)
+  source: https://github.com/Chenkin-x/ComfyUI-Moss-Image-Edit
+  license: code GPL-3.0; weights unlicensed -> link only, don't bundle
+  url: https://raw.githubusercontent.com/Chenkin-x/ComfyUI-Moss-Image-Edit/main/workflows/moss_edit_single_reference.json
+  upstream_sha256: ff99301be6e59f6417cec65d67a3907f06a25bc3095e936efb199f1b303fffec
+  optional: true
+  models:
+  - sft-bf16
+  - te-int8
+  - vae
+  - chinoll-edit-patch
+  custom_nodes:
+  - moss-image-edit
+  overrides:
+  - node: 1
+    widget_index: 0
+    value: moss_image_sft_int8_convrot.safetensors
+  - node: 2
+    widget_index: 0
+    value: qwen3.5_9b_int8_convrot.safetensors
+  app:
+    inputs:
+    - - 6
+      - image
+    - - 9
+      - text
+    - - 10
+      - text
+    outputs:
+    - 16
+- id: chinoll-edit-multi
+  title: Edit · multi reference (chinoll)
+  source: https://github.com/Chenkin-x/ComfyUI-Moss-Image-Edit
+  license: GPL-3.0 code
+  url: https://raw.githubusercontent.com/Chenkin-x/ComfyUI-Moss-Image-Edit/main/workflows/moss_edit_multi_reference.json
+  upstream_sha256: 898e8450e38fa2eab8d379192ffe5391622c3d8a33b4866f845fe4a5f82b778a
+  optional: true
+  models:
+  - sft-bf16
+  - te-int8
+  - vae
+  - chinoll-edit-patch
+  custom_nodes:
+  - moss-image-edit
+  overrides:
+  - node: 1
+    widget_index: 0
+    value: moss_image_sft_int8_convrot.safetensors
+  - node: 2
+    widget_index: 0
+    value: qwen3.5_9b_int8_convrot.safetensors
+  app:
+    inputs:
+    - - 6
+      - image
+    - - 19
+      - image
+    - - 9
+      - text
+    outputs:
+    - 16
+app_default: studio-daily
+smoke:
+  api_url: https://huggingface.co/MATLOWAI/MOSS-Image-SFT-DeBand/resolve/main/workflows/moss_banding_fix_presets_api.json
+  license: apache-2.0
+  models:
+  - sft-bf16
+  - te-int8
+  - vae
+  - deband-l37-41
+  - deband-l32-36
+  - lodestones-8step-as-lora
+  - akhaliq-4step-v2
+  timeout_s: 600

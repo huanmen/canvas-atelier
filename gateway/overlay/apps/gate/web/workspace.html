@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>个人生图工作台</title>
+<style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:0 20px;color:#172020;background:#f7f8f4}header{display:flex;justify-content:space-between;gap:20px}section,article{background:white;border:1px solid #dde3db;border-radius:14px;padding:20px;margin:18px 0}textarea{display:block;box-sizing:border-box;width:100%;height:130px;margin:14px 0;font:inherit}select,input,button{font:inherit;padding:10px;border:1px solid #bcc8bc;border-radius:8px}button{background:#205a45;color:white;cursor:pointer}button:disabled{opacity:.5}small{color:#53645b}.outputs{display:flex;flex-wrap:wrap;gap:10px}.outputs img{width:200px;max-width:100%;border-radius:8px}pre{white-space:pre-wrap}#notice{min-height:24px}</style>
+<header><h1>生图工作台</h1><span id="identity"></span></header>
+<p><a href="/?editor=1">打开 ComfyUI 工作流编辑器</a></p>
+<p id="status">正在连接…</p>
+<section><form id="generate"><label>模型 <select id="template" required></select></label>
+<textarea id="prompt" maxlength="4000" placeholder="描述你想生成的图片" required></textarea>
+<label>Seed <input id="seed" type="number" value="42" min="0" max="9007199254740991" required></label>
+<button id="submit">加入队列</button></form><p id="notice" role="status"></p>
+<small>单张 1024 × 1024，按队列依次生成。这里仅显示你的任务和作品。已运行任务的中止请联系管理员。</small></section>
+<h2>我的任务与作品</h2><div id="jobs"></div>
+<script>
+const $=id=>document.getElementById(id);
+let renderedJobs='';
+async function api(path,options={}){const r=await fetch(path,{...options,credentials:'same-origin',cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.message||d.error||r.status);return d}
+function text(tag,value){const e=document.createElement(tag);e.textContent=value;return e}
+async function refresh(){try{const [s,j]=await Promise.all([api('/_gate/status'),api('/_gate/jobs?limit=50')]);$('identity').textContent=s.you.email;$('status').textContent=`GPU：${s.state} · 我的任务 ${j.total} · 最多 ${s.limits.active} 个未完成任务 / 每日 ${s.limits.daily??"不限"} 个新任务`;const signature=JSON.stringify(j.jobs);if(signature===renderedJobs)return;renderedJobs=signature;$('jobs').replaceChildren();for(const job of j.jobs){const card=document.createElement('article');card.append(text('strong',`${job.status} · ${new Date(job.created_at*1000).toLocaleString()}`),text('pre',job.prompt_text||''));const outputs=document.createElement('div');outputs.className='outputs';for(const asset of job.outputs||[]){const a=document.createElement('a');a.href=`/_gate/archive/assets/${encodeURIComponent(asset.id)}?download=1`;a.textContent='下载原图';if((asset.mime||'').startsWith('image/')){const img=document.createElement('img');img.src=`/_gate/archive/assets/${encodeURIComponent(asset.id)}`;img.alt='生成结果';a.replaceChildren(img)}outputs.append(a)}card.append(outputs);if(job.status==='queued'){const b=text('button','取消排队');b.onclick=async()=>{try{await api(`/_gate/jobs/${encodeURIComponent(job.id)}/cancel`,{method:'POST'});await refresh()}catch(e){$('notice').textContent=e.message}};card.append(b)}if(job.error_message)card.append(text('small',job.error_message));$('jobs').append(card)}}catch(e){$('notice').textContent=e.message}}
+$('generate').onsubmit=async e=>{e.preventDefault();$('submit').disabled=true;try{await api('/_gate/workspace/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({template:$('template').value,prompt:$('prompt').value,seed:Number($('seed').value)})});$('notice').textContent='任务已进入你的队列';await refresh()}catch(e){$('notice').textContent=e.message}finally{$('submit').disabled=false}};
+(async()=>{try{const d=await api('/_gate/workspace/templates');for(const t of d.templates){const o=text('option',t.title);o.value=t.id;$('template').append(o)}$('submit').disabled=!d.templates.length;if(!d.templates.length)$('notice').textContent='管理员尚未开放模型模板';await refresh()}catch(e){$('notice').textContent=e.message}})();setInterval(refresh,5000);
+</script></html>

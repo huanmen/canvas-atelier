@@ -1,0 +1,22 @@
+[Unit]
+Description=Canvas Atelier adapter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=studio
+WorkingDirectory=/opt/studio-adapter
+ExecStart=/usr/bin/python3 /opt/studio-adapter/server.py
+Environment=PYTHONUTF8=1
+Environment=STUDIO_ALLOWED_ORIGINS=https://studio.example.com
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/studio-adapter
+
+[Install]
+WantedBy=multi-user.target
