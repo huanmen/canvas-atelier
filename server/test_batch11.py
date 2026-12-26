@@ -83,9 +83,9 @@ class Probe(unittest.TestCase):
         self.assertEqual(sent, [("chat/completions", "medium"), ("chat/completions", None), ("chat/completions", None)])
 
     def test_supported_values_wording(self):
-        ai_client._learn_effort(("u", "m"), {"error": {"message": "Unsupported value: 'medium' is not supported with this model. Supported values are: 'minimal' and 'xhigh'. reasoning.effort"}})
-        self.assertEqual(ai_client._efforts[("u", "m")], ["minimal", "xhigh"])
-        self.assertFalse(ai_client._learn_effort(("u", "n"), {"error": {"message": "bad model"}}))
+        ai_client._learn_effort(("u", "m"), {"error": {"message": "Unsupported value: 'medium' is not supported with this model. Supported values are: 'minimal' and 'xhigh'. reasoning.effort"}}, "medium")
+        self.assertEqual(ai_client._efforts.get(("u", "m")), ["minimal", "xhigh"])
+        self.assertFalse(ai_client._learn_effort(("u", "n"), {"error": {"message": "bad model"}}, "medium"))
 
     def test_probe_really_uses_a_tool(self):
         call = {"output": [{"type": "function_call", "call_id": "c", "name": "add_card", "arguments": "{}"}]}
@@ -115,7 +115,7 @@ class Replies(HTTPTests):
         self.assertTrue(state())
         with patch("service.agent_turn", side_effect=ai_client.ToolsUnsupported("不会")):
             self.assertEqual(self.request("POST", "agent", ask)[0], 422)
-        self.assertFalse(state())
+        self.assertTrue(state())  # 一次失败说明不了模型不会用工具，成员也不该改到大家的标记
 
     def test_reason_reaches_the_page(self):
         with patch("server.fetch_models", side_effect=ai_client.UpstreamError("API Key 不对（401）")):

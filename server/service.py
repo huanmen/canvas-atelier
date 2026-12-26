@@ -271,7 +271,7 @@ class StudioService:
                 self.db.mark_tools(channel["id"], model, True)
             return got
         except ToolsUnsupported as e:
-            self.db.mark_tools(channel["id"], model, False)
+            # 不在这里记成“不会”：工具写错、内容太长也会走到这，只有“测试连通性”的结论算数
             raise APIError(422, "tools_unsupported", str(e)) from None
         except UpstreamError as e:
             raise APIError(502, "upstream_failed", str(e)) from None

@@ -4,6 +4,8 @@ multimodal image inputs, reasoning effort, model discovery, connectivity testing
 from __future__ import annotations
 
 import base64
+import hashlib
+import http.client
 import ipaddress
 import json
 import re
@@ -28,8 +30,56 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _public(address: str) -> bool:
+    ip = ipaddress.ip_address(address.split("%")[0])
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return ip.is_global and not ip.is_multicast
+
+
+def _connect_public(address: tuple[str, int], timeout: float, source_address: Any = None) -> socket.socket:
+    """只连公网地址。检查和连接用同一次解析的结果，域名中途改指内网也绕不过去。"""
+    found = socket.getaddrinfo(*address, type=socket.SOCK_STREAM)
+    if not found or not all(_public(x[4][0]) for x in found):
+        raise OSError("目标域名解析到内网地址，已拒绝访问")
+    last = OSError("连不上")
+    for family, kind, proto, _, where in found:
+        sock = None
+        try:
+            sock = socket.socket(family, kind, proto)  # 机器没开 IPv6 时这一步就会报错，接着试 IPv4
+            sock.settimeout(timeout)
+            sock.connect(where)
+            return sock
+        except OSError as e:
+            last = e
+            if sock:
+                sock.close()
+    raise last
+
+
+class _HTTP(http.client.HTTPConnection):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect_public
+
+
+class _HTTPS(http.client.HTTPSConnection):  # 证书和域名照常核对
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect_public
+
+
+class _PublicHTTP(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_HTTP, req)
+
+
+class _PublicHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_HTTPS, req, context=SSL_CTX)
+
+
 def _external_open(req: urllib.request.Request, timeout: int):
-    opener = urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=SSL_CTX))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect(), _PublicHTTP(), _PublicHTTPS())
     return opener.open(req, timeout=timeout)
 
 
@@ -46,17 +96,15 @@ def normalize_base_url(url: str) -> str:
     if host in ("localhost", "localhost.localdomain") or host.endswith(".local") or host.endswith(".internal"):
         raise ValueError("不允许访问内网地址")
     try:
-        ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+        if not _public(host):
             raise ValueError("不允许访问私有或回环 IP 地址")
     except ValueError as e:
         if "不允许" in str(e):
             raise
-        # Resolve DNS to guard against private IP rebinding
+        # 早点告诉使用者；真正的把关在 _connect_public
         try:
             for info in socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80)):
-                ip = ipaddress.ip_address(info[4][0])
-                if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+                if not _public(info[4][0]):
                     raise ValueError("目标域名解析到内网地址，已拒绝访问")
         except socket.gaierror:
             pass
@@ -158,45 +206,68 @@ def _post_twice(url: str, api_key: str, payload: dict[str, Any], **more: Any) ->
     return status, data
 
 
-# 实际能用的接口写法。有的接口声明支持 Responses，真去调却一直不回应，试出来以后就记住
-_works_with: dict[tuple[str, str], str] = {}
+class _Memory(dict):
+    """试出来的结论，过 12 小时重新试，免得接口改好了还一直按旧的来。"""
+    KEEP = 12 * 3600
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        value, at = super().get(key, (default, None))
+        if at is not None and time.monotonic() - at > self.KEEP:
+            self.pop(key, None)
+            return default
+        return value
+
+    def keep(self, key: Any, value: Any) -> None:
+        self[key] = (value, time.monotonic())
+
+
+def _key(url: str, api_key: str, model: str) -> tuple[str, str, str]:
+    """同一个地址，不同的密钥能用的东西可能不一样，分开记。"""
+    return url, model, hashlib.sha256(api_key.encode()).hexdigest()[:16]
+
+
+# 声明支持 Responses、实际只能走 Chat Completions 的
+_works_with = _Memory()
 # 走 Responses 成功过的，以后偶尔慢一次也不再改走别的写法
-_responses_ok: set[tuple[str, str]] = set()
-# 不收我们某一档思考强度的模型，记下它收哪几档；空的就是都不收
-_efforts: dict[tuple[str, str], list[str]] = {}
+_responses_ok = _Memory()
+# 不收我们某一档思考强度的模型，按接口写法记下它收哪几档；空的就是都不收
+_efforts = _Memory()
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
-def _learn_effort(key: tuple[str, str], data: Any) -> bool:
-    """接口嫌思考强度不对时，从它的说明里读出收哪几档。和思考强度无关的错误返回 False。"""
+def _learn_effort(key: Any, data: Any, refused: str) -> bool:
+    """接口嫌思考强度不对时，从它的说明里读出收哪几档。和思考强度无关的错误返回 False。
+
+    refused 是刚被拒的那一档，说明里常会原样重复一遍，不能算进去。"""
     said = json.dumps(data, ensure_ascii=False).lower()
     if "effort" not in said:
         return False
     found = re.search(r"(?:one of|supported values(?: are)?|allowed values(?: are)?)(.*)", said)
-    _efforts[key] = [e for e in EFFORTS if re.search(rf"\b{e}\b", found.group(1))] if found else []
+    _efforts.keep(key, [e for e in EFFORTS if e != refused and re.search(rf"\b{e}\b", found.group(1))] if found else [])
     return True
 
 
-def _fit_effort(key: tuple[str, str], wanted: str) -> str | None:
+def _fit_effort(key: Any, wanted: str) -> str | None:
     """换成这个模型收的、最接近的一档，一样近时取低的，回得快。都不收就不带。"""
-    if key not in _efforts or wanted in _efforts[key]:
+    takes = _efforts.get(key)
+    if takes is None or wanted in takes:
         return wanted
     at = EFFORTS.index(wanted)
-    near = [e for e in _efforts[key] if e != "none"]
+    near = [e for e in takes if e != "none"]
     return min(near, key=lambda e: (abs(EFFORTS.index(e) - at), EFFORTS.index(e))) if near else None
 
 
 def _responses(url: str, api_key: str, payload: dict[str, Any], first: bool, timeout: int = 95) -> dict[str, Any] | None:
     """调一次 Responses 接口。第一次就不支持或没有回应时返回 None，改用 Chat Completions。"""
-    key = (url, payload["model"])
-    known = key in _responses_ok
+    key = _key(url, api_key, payload["model"])
+    known = _responses_ok.get(key, False)
     if known:
         timeout = 95
     wanted = (payload.get("reasoning") or {}).get("effort")
 
     def post() -> tuple[int, dict[str, Any]]:
         if wanted:
-            fit = _fit_effort(key, wanted)
+            fit = _fit_effort((key, "responses"), wanted)
             payload.pop("reasoning", None)
             if fit:
                 payload["reasoning"] = {"effort": fit}
@@ -206,24 +277,24 @@ def _responses(url: str, api_key: str, payload: dict[str, Any], first: bool, tim
 
     try:
         status, data = post()
-        if status in (400, 422) and "reasoning" in payload and _learn_effort(key, data):
+        if status in (400, 422) and "reasoning" in payload and _learn_effort((key, "responses"), data, payload["reasoning"]["effort"]):
             status, data = post()
     except (OSError, ValueError):
         if first and not known:
             return None
         raise UpstreamError("模型太久没有回应，请稍后再试") from None
     if 200 <= status < 300:
-        _responses_ok.add(key)
+        _responses_ok.keep(key, True)
         return data
     if first and (status in (400, 404, 405, 415, 422, 501) or not known and status in (500, 502, 503, 504)):
-        _responses_ok.discard(key)
+        _responses_ok.pop(key, None)
         return None
     raise _failed(status)
 
 
 def _completions(url: str, api_key: str, payload: dict[str, Any]) -> dict[str, Any]:
     """调一次 Chat Completions，返回模型的那条消息。不认识思考强度时去掉再试。"""
-    key = (url, payload["model"])
+    key = (_key(url, api_key, payload["model"]), "chat")
     wanted = payload.pop("reasoning_effort", None)
 
     def post() -> tuple[int, dict[str, Any]]:
@@ -235,13 +306,13 @@ def _completions(url: str, api_key: str, payload: dict[str, Any]) -> dict[str, A
 
     try:
         status, data = post()
-        if status == 400 and "reasoning_effort" in payload and _learn_effort(key, data):
+        if status == 400 and "reasoning_effort" in payload and _learn_effort(key, data, payload["reasoning_effort"]):
             status, data = post()
         if status == 400 and "reasoning_effort" in payload:
             payload.pop("reasoning_effort")
             status, data, _ = _post_json(url + "/chat/completions", api_key, payload)
             if 200 <= status < 300:
-                _efforts[key] = []
+                _efforts.keep(key, [])
     except (OSError, ValueError):
         raise UpstreamError("模型太久没有回应，请稍后再试") from None
     if not 200 <= status < 300:
@@ -279,8 +350,8 @@ def agent_turn(*, base_url: str, api_key: str, protocol: str, model: str, system
     turns 是前几轮：raw 是模型的原文（思考和调用编号都在里面，要原样带回），results 是执行结果。
     """
     u = normalize_base_url(base_url)
-    key = (u, model)
-    way = used or _works_with.get(key) or ("openai-responses" if protocol == "openai-responses" else "openai-chat")
+    key = _key(u, api_key, model)
+    way = used or ("openai-chat" if protocol != "openai-responses" else _works_with.get(key) or "openai-responses")
     if way == "openai-responses":
         items = _thread(system_prompt, messages, True)
         for t in turns:
@@ -302,7 +373,8 @@ def agent_turn(*, base_url: str, api_key: str, protocol: str, model: str, system
     if reasoning_effort != "off":
         payload["reasoning_effort"] = reasoning_effort
     msg = _completions(u, api_key, payload)
-    _works_with[key] = "openai-chat"
+    if protocol == "openai-responses" and not _works_with.get(key):
+        _works_with.keep(key, "openai-chat")
     calls = [(c.get("id"), (c.get("function") or {}).get("name"), (c.get("function") or {}).get("arguments")) for c in msg.get("tool_calls") or [] if isinstance(c, dict)]
     return {"text": _extract_chat_text({"choices": [{"message": msg}]}), "raw": [msg], "protocol": "openai-chat", "calls": _calls(calls)}
 
@@ -311,12 +383,24 @@ def probe_tools(base_url: str, api_key: str, protocol: str, model: str) -> dict[
     """真让模型用一次工具，看会不会、实际走的哪种接口。"""
     tool = {"name": "add_card", "description": "在画布上放一张卡片", "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}
     began = time.monotonic()
-    _works_with.pop((normalize_base_url(base_url), model), None)  # 重新试，不沿用以前的结论
+    key = _key(normalize_base_url(base_url), api_key, model)
+    for memory, k in ((_works_with, key), (_efforts, (key, "responses")), (_efforts, (key, "chat"))):
+        memory.pop(k, None)  # 重新试，不沿用以前的结论
     try:
         got = agent_turn(base_url=base_url, api_key=api_key, protocol=protocol, model=model, system_prompt="你能操作画布。需要放卡片时调用工具。",
                          messages=[{"role": "user", "text": "放一张叫「测试」的卡片"}], tools=[tool], turns=[], reasoning_effort="low")
     except ToolsUnsupported:
-        got = {"calls": [], "protocol": "openai-chat"}
+        # 不收工具，也可能是这个模型根本用不了。不带工具再问一句，答得上来才算能对话
+        # 只问一次、最多等 45 秒，网页等不了太久
+        try:
+            status, data, _ = _post_json(key[0] + "/chat/completions", api_key, {"model": model, "messages": [{"role": "user", "content": "你好"}], "stream": False}, timeout=45)
+        except (OSError, ValueError):
+            raise UpstreamError("模型太久没有回应，请稍后再试") from None
+        if not 200 <= status < 300:
+            raise _failed(status)
+        got = {"calls": [], "text": _extract_chat_text(data), "protocol": "openai-chat"}
+    if not got["calls"] and not got["text"]:
+        raise UpstreamError("没有返回内容")
     return {"tools": any(c["name"] == "add_card" for c in got["calls"]), "protocol": got["protocol"], "seconds": round(time.monotonic() - began)}
 
 
@@ -431,7 +515,7 @@ def call_chat(
 
     thread = [*(history or [])[-20:], {"role": "user", "text": user_text, "images": images or []}]
 
-    if protocol == "openai-responses" and _works_with.get((u, model)) != "openai-chat":
+    if protocol == "openai-responses" and not _works_with.get(_key(u, api_key, model)):
         payload: dict[str, Any] = {"model": model, "input": _thread(system_prompt, thread, True)}
         if definitions:
             payload["tools"] = definitions
@@ -469,7 +553,8 @@ def call_chat(
             # 不会用工具的模型也能聊天
             payload.pop("tools", None)
             msg = _completions(u, api_key, payload)
-        _works_with[(u, model)] = "openai-chat"
+        if protocol == "openai-responses" and not _works_with.get(_key(u, api_key, model)):
+            _works_with.keep(_key(u, api_key, model), "openai-chat")
         calls = msg.get("tool_calls") or []
         if not calls:
             text = _extract_chat_text({"choices": [{"message": msg}]})
