@@ -54,26 +54,16 @@ function imageUrl(v: unknown): string {
 
 // ---- 登录 ----
 export async function login(username: string, password: string) {
-  await request('POST', '/api/auth/login', { username, password }, { quiet401: true })
+  await request('POST', '/_studio/auth/login', { username, password }, { quiet401: true })
 }
 
-/** 当前有没有登录。正式网站把用户放在 data.user 里，未登录时 user 为 null */
-export async function hasSession() {
-  try {
-    const json = await request('GET', '/api/auth/session', undefined, { quiet401: true })
-    const data = obj(json.data)
-    const user = obj(data.user ?? json.user ?? json)
-    return Boolean(user.id || user.username)
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 401) return false
-    throw err
-  }
-}
+/** 当前有没有登录，没有时 user 为 null */
+export const hasSession = async () => Boolean(obj((await request('GET', '/_studio/auth/session')).user).id)
 
-export const logout = () => request('POST', '/api/auth/logout', {}, { quiet401: true })
+export const logout = () => request('POST', '/_studio/auth/logout', {}, { quiet401: true })
 
 /** 当前密码填错也是 401，不能当成登录过期 */
-export const changePassword = (currentPassword: string, newPassword: string) => request('POST', '/api/auth/profile/password', { currentPassword, newPassword }, { quiet401: true })
+export const changePassword = (currentPassword: string, newPassword: string) => request('POST', '/_studio/auth/password', { currentPassword, newPassword }, { quiet401: true })
 
 /** 今天用了几张 */
 export async function quota(): Promise<{ gpu: Quota; api: Quota }> {

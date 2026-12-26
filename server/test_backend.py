@@ -262,7 +262,7 @@ class HTTPTests(unittest.TestCase):
         server.ASSETS_DIR.mkdir()
         server.WORKS_DIR.mkdir()
         server.SECRETS = {"comfy_tokens": {"u1": "fixture-only"}}
-        self.auth = patch("server.verify_yingce_session", side_effect=lambda cookie:
+        self.auth = patch("server.signed_in", side_effect=lambda cookie:
                           {"id": cookie, "username": cookie, "role": "admin" if cookie == "admin" else "friend",
                            "isAdmin": cookie == "admin"} if cookie in ("u1", "u2", "admin") else None)
         self.auth.start()

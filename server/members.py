@@ -1,7 +1,6 @@
 """账号管理：成员账号、显卡令牌、每日限额，以及清除已删除成员的数据。
 
-登录账号由影策保管，这里带着管理员自己的登录状态去调它的管理接口。
-显卡令牌和每月总额度由显卡网关保管。限额、删除标记和令牌副本存在本服务的 members 表。
+登录名和密码在 accounts.py。显卡令牌和每月总额度由显卡网关保管。限额、删除标记和令牌副本存在 members 表。
 """
 from __future__ import annotations
 
@@ -10,13 +9,12 @@ import json
 import re
 import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from accounts import Accounts, check_password, check_username
 from service import APIError
 from workflows import is_shared_source
 
@@ -41,14 +39,6 @@ def day_start_ms() -> int:
     return int(datetime.now(BEIJING).replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
 
 
-def _millis(value: Any) -> int | None:
-    try:
-        # Go 会给出九位小数，datetime 只认六位
-        return int(datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", value).replace("Z", "+00:00")).timestamp() * 1000)
-    except (TypeError, ValueError):
-        return None
-
-
 def _bad(message: str) -> APIError:
     return APIError(400, "bad_request", message)
 
@@ -57,14 +47,6 @@ def _name(value: Any) -> str:
     value = value.strip() if isinstance(value, str) else ""
     if not 1 <= len(value) <= 40:
         raise _bad("名字要填，最多 40 个字")
-    return value
-
-
-def _password(value: Any) -> str:
-    if not isinstance(value, str) or len(value) < 8:
-        raise _bad("密码至少 8 位")
-    if len(value.encode()) > 72:
-        raise _bad("密码太长，最多 72 个英文字符，或 24 个汉字")
     return value
 
 
@@ -77,8 +59,8 @@ def _daily(value: Any) -> int | None:
 
 
 class Members:
-    def __init__(self, db, secrets: dict[str, Any], gate: Callable, yingce: str, data: Path, assets: Path, works: Path):
-        self.db, self.secrets, self.gate, self.yingce = db, secrets, gate, yingce
+    def __init__(self, db, secrets: dict[str, Any], gate: Callable, data: Path, assets: Path, works: Path):
+        self.db, self.secrets, self.gate, self.accounts = db, secrets, gate, Accounts(db)
         self.data, self.assets, self.works = data, assets, works
         key = str(db.db_path)
         if key not in _ready:
@@ -165,45 +147,6 @@ class Members:
                 return done
         return release
 
-    # ---------- 影策 ----------
-    def _accounts_api(self, cookie: str, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
-        req = urllib.request.Request(
-            self.yingce + "/api/admin/users" + path, method=method,
-            data=json.dumps(body).encode() if body is not None else None,
-            headers={"Cookie": cookie, "Accept": "application/json", "Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                return json.loads(resp.read()).get("data") or {}
-        except urllib.error.HTTPError as e:
-            try:
-                message = json.loads(e.read()).get("msg")
-            except (ValueError, AttributeError):
-                message = None
-            # 401 会让网页以为登录过期，只有真的过期才原样返回
-            if e.code == 401:
-                raise APIError(401, "unauthorized", "登录已过期，请重新登录") from e
-            if isinstance(message, str) and re.search("[\u4e00-\u9fff]", message) and e.code < 500:
-                raise APIError(400, "account_refused", message) from e
-            raise APIError(502, "accounts_failed", "登录服务没有办成，请稍后再试") from e
-        except (OSError, ValueError) as e:
-            raise APIError(502, "accounts_unavailable", "登录服务没有回应，请稍后再试") from e
-
-    def _accounts(self, cookie: str) -> list[dict[str, Any]]:
-        found, page = [], 1
-        while True:
-            data = self._accounts_api(cookie, "GET", f"?limit=100&page={page}")
-            users = data.get("users") or []
-            found += users
-            if not users or len(found) >= int(data.get("total") or 0):
-                return found
-            page += 1
-
-    def _account(self, cookie: str, user_id: str) -> dict[str, Any]:
-        for account in self._accounts(cookie):
-            if account["id"] == user_id:
-                return account
-        raise APIError(404, "not_found", "没有这个成员，请刷新后再看")
-
     # ---------- 显卡网关 ----------
     def _gate(self, admin: dict[str, Any], method: str, path: str, body: dict[str, Any] | None = None, timeout: int = 25) -> dict[str, Any]:
         token = self.token(admin["username"])
@@ -236,15 +179,20 @@ class Members:
         self._save(account, gate_email=email)
         return email
 
+    def _linked(self, admin: dict[str, Any], account: dict[str, Any]) -> bool:
+        """没接显卡网关时，成员照样能用外部接口。这个人在网关有过身份就不能跳过，否则令牌和图会漏收。"""
+        return bool(self.token(admin["username"]) or self.token(account["username"]) or (self._row(account["id"]) or {}).get("gate_email"))
+
     def _member_path(self, account: dict[str, Any], what: str) -> str:
         return f"members/{urllib.parse.quote(self._email(account), safe='@')}/{what}"
 
-    def _activate(self, admin, cookie, account) -> None:
+    def _activate(self, admin, account) -> None:
         """先配好令牌和限额，最后才放行登录。"""
-        path = self._member_path(account, "token")
-        self._save(account, gate_token=self._gate(admin, "POST", path)["token"])
-        self._gate(admin, "PUT", self._member_path(account, "limit"), {"daily": self.limits(account)["gpu"]})
-        self._accounts_api(cookie, "PATCH", "/" + account["id"], {"status": "active"})
+        if self._linked(admin, account):
+            path = self._member_path(account, "token")
+            self._save(account, gate_token=self._gate(admin, "POST", path)["token"])
+            self._gate(admin, "PUT", self._member_path(account, "limit"), {"daily": self.limits(account)["gpu"]})
+        self.accounts.update(account["id"], status="active")
         self._save(account, deleted_at=None, purged_at=None)
 
     def _revoke(self, admin, account) -> None:
@@ -264,24 +212,28 @@ class Members:
             pass
 
     # ---------- 管理员操作 ----------
-    def overview(self, admin: dict[str, Any], cookie: str) -> dict[str, Any]:
+    def overview(self, admin: dict[str, Any]) -> dict[str, Any]:
         members = []
-        for account in self._accounts(cookie):
+        for account in self.accounts.all():
             row = self._row(account["id"]) or {}
             active = account.get("status") == "active"
             if row.get("purged_at") and not active:
                 continue
-            if not active and self.token(account["username"]):
-                self._try_revoke(admin, account)
+            if not active and self.token(account["username"]) and _change.acquire(blocking=False):
+                try:  # 正好有人在改账号就下次再收；没人改也要重看一眼，可能刚被启用
+                    if self.accounts.get(account["id"])["status"] != "active":
+                        self._try_revoke(admin, account)
+                finally:
+                    _change.release()
             with self.db._lock, self.db._conn() as con:
                 canvases = con.execute("SELECT COUNT(*) FROM canvases WHERE user_id = ?", (account["id"],)).fetchone()[0]
                 images = con.execute("SELECT COUNT(*) FROM jobs WHERE user_id = ? AND status = 'done'", (account["id"],)).fetchone()[0]
             limits, used = self.limits(account), self.used_today(account["id"])
             members.append({
-                "id": account["id"], "username": account["username"], "name": account.get("displayName") or account["username"],
+                "id": account["id"], "username": account["username"], "name": account["name"],
                 "role": "admin" if account.get("role") == "admin" else "friend",
                 "status": "active" if active else "deleted" if row.get("deleted_at") else "disabled",
-                "lastLoginAt": _millis(account.get("lastLoginAt")),
+                "lastLoginAt": account["last_login_at"],
                 "gpuDaily": limits["gpu"], "apiDaily": limits["api"], "gpuToday": used["gpu"], "apiToday": used["api"],
                 "canvases": canvases, "images": images,
             })
@@ -299,37 +251,34 @@ class Members:
             raise _bad("每月总额度请填 1 到 10000 的整数")
         self._gate(admin, "PUT", "budget", {"limit": value})
 
-    def create(self, admin: dict[str, Any], cookie: str, body: dict[str, Any]) -> None:
-        username = body.get("username").strip() if isinstance(body.get("username"), str) else ""
-        if not re.fullmatch(r"[A-Za-z0-9_-]{3,32}", username):
-            raise _bad("登录名用 3 到 32 位字母、数字、下划线或连字符")
-        name, password = _name(body.get("name") or username), _password(body.get("password"))
+    def create(self, admin: dict[str, Any], body: dict[str, Any]) -> None:
+        username, password = check_username(body.get("username")), check_password(body.get("password"))
+        name = _name(body.get("name") or username)
         limits = {"gpu_daily": _daily(body.get("gpuDaily")), "api_daily": _daily(body.get("apiDaily"))}
         with _change:
-            account = next((a for a in self._accounts(cookie) if a["username"].lower() == username.lower()), None)
+            account = next((a for a in self.accounts.all() if a["username"].lower() == username.lower()), None)
             if account:
                 row = self._row(account["id"]) or {}
                 if account.get("status") == "active" or not row.get("purged_at"):
                     raise APIError(409, "username_taken", "这个登录名在“已删除”里，可以恢复它，或者先清除它的作品" if row.get("deleted_at") else "这个登录名已经有人用了")
                 # 作品都清掉了，登录名可以重新用
-                self._accounts_api(cookie, "PATCH", "/" + account["id"], {"displayName": name, "password": password})
+                self.accounts.update(account["id"], name=name, password=password)
             else:
-                account = self._accounts_api(cookie, "POST", "", {
-                    "username": username, "displayName": name, "password": password, "role": "user", "status": "disabled"})["user"]
+                account = self.accounts.create(username, name, password)
             self._save(account, **limits, deleted_at=None, purged_at=None)
             try:
-                self._activate(admin, cookie, account)
+                self._activate(admin, account)
             except APIError as e:
                 raise APIError(502, "not_ready", "账号建好了，但显卡令牌没有配上，所以先停用着。稍后点“启用”再试") from e
 
-    def update(self, admin: dict[str, Any], cookie: str, user_id: str, body: dict[str, Any]) -> None:
+    def update(self, admin: dict[str, Any], user_id: str, body: dict[str, Any]) -> None:
         with _change:
-            account = self._account(cookie, user_id)
+            account = self.accounts.get(user_id)
             profile: dict[str, Any] = {}
             if "name" in body:
-                profile["displayName"] = _name(body["name"])
+                profile["name"] = _name(body["name"])
             if "password" in body:
-                profile["password"] = _password(body["password"])
+                profile["password"] = check_password(body["password"])
             status = body.get("status")
             if status not in (None, "active", "disabled"):
                 raise _bad("状态不对")
@@ -337,36 +286,37 @@ class Members:
                 raise _bad("管理员账号不能在这里停用或重置密码，自己的密码请用“修改密码”")
             limits = {column: _daily(body[key]) for key, column in (("gpuDaily", "gpu_daily"), ("apiDaily", "api_daily")) if key in body}
             if profile:
-                self._accounts_api(cookie, "PATCH", "/" + user_id, profile)
+                self.accounts.update(user_id, **profile)
             if limits:
-                if "gpu_daily" in limits:
+                if "gpu_daily" in limits and self._linked(admin, account):
                     self._gate(admin, "PUT", self._member_path(account, "limit"), {"daily": limits["gpu_daily"]})
                 self._save(account, **limits)
             if status == "active":
-                self._activate(admin, cookie, account)
+                self._activate(admin, account)
             elif status == "disabled":
-                self._accounts_api(cookie, "PATCH", "/" + user_id, {"status": "disabled"})
+                self.accounts.update(user_id, status="disabled")
                 self._try_revoke(admin, account)
 
-    def delete(self, admin: dict[str, Any], cookie: str, user_id: str) -> None:
+    def delete(self, admin: dict[str, Any], user_id: str) -> None:
         with _change:
-            account = self._account(cookie, user_id)
+            account = self.accounts.get(user_id)
             if account.get("role") == "admin":
                 raise _bad("不能删除管理员账号")
-            self._accounts_api(cookie, "DELETE", "/" + user_id)
+            self.accounts.update(user_id, status="disabled")
             self._save(account, deleted_at=int(time.time() * 1000))
             self._try_revoke(admin, account)
 
-    def purge(self, admin: dict[str, Any], cookie: str, user_id: str) -> None:
+    def purge(self, admin: dict[str, Any], user_id: str) -> None:
         """永久清除已删除成员的画布、作品和上传的图。"""
         with _change:
-            account = self._account(cookie, user_id)
+            account = self.accounts.get(user_id)
             row = self._row(user_id) or {}
             if account.get("status") == "active" or not row.get("deleted_at"):
                 raise _bad("只能清除已删除成员的作品")
             self._revoke(admin, account)
-            path, end = self._member_path(account, "jobs"), time.monotonic() + 100
-            while self._gate(admin, "DELETE", path, timeout=60)["remaining"]:
+            linked, end = self._linked(admin, account), time.monotonic() + 100
+            path = linked and self._member_path(account, "jobs")
+            while linked and self._gate(admin, "DELETE", path, timeout=60)["remaining"]:
                 if time.monotonic() > end:
                     raise APIError(502, "purge_unfinished", "图比较多，这次没有清完，请再点一次")
             self._purge_local(user_id)

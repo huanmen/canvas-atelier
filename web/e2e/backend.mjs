@@ -277,7 +277,7 @@ export async function startBackend(files, mime) {
       const raw = Buffer.concat(chunks).toString()
       const send = ({ status = 200, json, raw: text }, headers = {}) => { if (!res.destroyed) res.writeHead(status, { 'content-type': json ? 'application/json' : 'text/html', ...headers }).end(json ? JSON.stringify(json) : text) }
       if (path === '/comfy/enter') { be.handoffs.push({ method: req.method, url: req.url, body: raw }); await new Promise((ok) => setTimeout(ok, be.editorDelay)); return send({ raw: be.oldGate ? editorPage('') : editorPage(`<script>${BRIDGE.replace('__HOME__', JSON.stringify(`http://${req.headers.host}`))}</script>`) }) }
-      if (!path.startsWith('/api/') && !path.startsWith('/_studio/')) {
+      if (!path.startsWith('/_studio/')) {
         const p = path === '/' ? '/index.html' : decodeURIComponent(path)
         if (!files.has(p)) return res.writeHead(404).end()
         return res.writeHead(200, { 'content-type': mime(p) }).end(files.get(p))
@@ -294,19 +294,19 @@ export async function startBackend(files, mime) {
       const bad = Object.entries(be.fail).find(([k, v]) => v && key.startsWith(k))
       if (bad) return send(bad[1].html ? { raw: '<!doctype html>' } : { status: bad[1].status, json: { error: { message: bad[1].message } } })
       const user = name && be.users[name]
-      if (key === 'POST /api/auth/login') {
+      if (key === 'POST /_studio/auth/login') {
         const u = be.users[body.username]
-        return u && u.password === body.password ? send({ json: { user: u.user } }, { 'set-cookie': `studio=${be.signIn(body.username)}; Path=/; HttpOnly; SameSite=Lax` }) : send({ status: 401, json: { code: 401, data: null, msg: '用户名或密码不对' } })
+        return u && u.password === body.password ? send({ json: { user: u.user } }, { 'set-cookie': `studio=${be.signIn(body.username)}; Path=/; HttpOnly; SameSite=Lax` }) : send({ status: 401, json: { error: { message: '用户名或密码不对' } } })
       }
+      if (key === 'GET /_studio/auth/session') return send({ json: { user: user ? user.user : null } })
       if (!user) return send({ status: 401, json: { error: { message: '请先登录' } } })
-      if (key === 'GET /api/auth/session') return send({ json: { user: user.user } })
-      if (key === 'POST /api/auth/logout') { cookies.delete(cookie); return send({ json: { ok: true } }) }
-      if (key === 'POST /api/auth/profile/password') {
+      if (key === 'POST /_studio/auth/logout') { cookies.delete(cookie); return send({ json: { ok: true } }) }
+      if (key === 'POST /_studio/auth/password') {
         const u = be.users[name]
-        if (u.password !== body.currentPassword) return send({ status: 401, json: { code: 401, data: null, msg: '当前密码不正确' } })
+        if (u.password !== body.currentPassword) return send({ status: 401, json: { error: { message: '当前密码不正确' } } })
         u.password = body.newPassword
         for (const [c, n] of cookies) if (n === name) cookies.delete(c)
-        return send({ json: { data: { changed: true } } })
+        return send({ json: { ok: true } })
       }
       const late = Object.entries(be.late).find(([k]) => key.startsWith(k))
       const answer = await handle(req, path, body, user.data, user.user)

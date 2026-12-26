@@ -10,6 +10,6 @@ export default defineConfig(({ mode }) => {
   return {
     base: './',
     plugins: [react(), tailwindcss()],
-    server: target ? { proxy: { '/api': route, '/_studio': route } } : {},
+    server: target ? { proxy: { '/_studio': route } } : {},
   }
 })

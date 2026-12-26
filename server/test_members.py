@@ -1,69 +1,18 @@
-"""账号管理和每日限额。登录服务和显卡网关都是本机假的，不连外网。"""
+"""账号管理和每日限额。显卡网关是假的，不连外网。"""
 import json
 import re
-import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
+
+import bcrypt
 
 from test_backend import HTTPTests, IMAGE, server  # 由它先设好临时目录
 import members
 
 
-class FakeAccounts:
-    """按影策 v1.9.2 的管理接口应答。"""
-    def __init__(self):
-        self.fail, self.passwords = None, {}
-        self.users = [{"id": "admin", "username": "admin", "displayName": "管理员", "role": "admin", "status": "active", "lastLoginAt": "2026-12-24T08:00:00.123456789+08:00"},
-                      {"id": "u1", "username": "u1", "displayName": "朋友01", "role": "user", "status": "active", "lastLoginAt": None}]
-        fake = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args): pass
-
-            def run(self):
-                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-                body, uid = json.loads(raw) if raw else {}, self.path.split("?")[0].removeprefix("/api/admin/users").strip("/")
-                if fake.fail:
-                    return self.reply(*fake.fail)
-                if self.headers.get("Cookie") != "admin":
-                    return self.reply(403, {"msg": "需要管理员权限"})
-                user = next((u for u in fake.users if u["id"] == uid), None)
-                if self.command == "GET":
-                    return self.reply(200, {"data": {"users": fake.users, "total": len(fake.users)}})
-                if self.command == "POST":
-                    if any(u["username"].lower() == body["username"].lower() for u in fake.users):
-                        return self.reply(400, {"msg": "用户名已存在"})
-                    user = {"id": f"id-{body['username']}", **{k: body[k] for k in ("username", "displayName", "role", "status")}}
-                    fake.users.append(user)
-                    fake.passwords[user["id"]] = body["password"]
-                elif self.command == "DELETE":
-                    user["status"] = "disabled"
-                else:
-                    user.update({k: v for k, v in body.items() if k in ("displayName", "status")})
-                    if "password" in body:
-                        fake.passwords[uid] = body["password"]
-                self.reply(200, {"data": {"user": user}})
-
-            def reply(self, status, data):
-                raw = json.dumps(data).encode()
-                self.send_response(status)
-                self.send_header("Content-Length", str(len(raw)))
-                self.end_headers()
-                self.wfile.write(raw)
-            do_GET = do_POST = do_PATCH = do_DELETE = run
-        self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self.http.server_port}"
-        threading.Thread(target=self.http.serve_forever, args=(0.01,), daemon=True).start()
-
-    def close(self):
-        self.http.shutdown()
-        self.http.server_close()
-
-    def of(self, name):
-        return next(u for u in self.users if u["username"] == name)
+HASH = bcrypt.hashpw(b"u1-old-pass", bcrypt.gensalt(4)).decode()
 
 
 class FakeGate:
@@ -106,13 +55,23 @@ class MemberTests(HTTPTests):
     def setUp(self):
         super().setUp()
         server.SECRETS = {"comfy_tokens": {"admin": "admin-token", "u1": "fixture-only"}}
-        self.accounts, self.gateway = FakeAccounts(), FakeGate()
-        self.addCleanup(self.accounts.close)
+        self.accounts, self.gateway = server.accounts(), FakeGate()
+        self.accounts.bring_in([{"id": "admin", "username": "admin", "name": "管理员", "role": "admin", "status": "active", "password_hash": HASH, "last_login_at": 1798070400123},
+                                {"id": "u1", "username": "u1", "name": "朋友01", "role": "user", "status": "active", "password_hash": HASH}])
         self.comfy.side_effect = self.gateway
-        for name, value in (("YINGCE_INTERNAL", self.accounts.url), ("DATA_DIR", server.ASSETS_DIR.parent)):
-            p = patch.object(server, name, value)
-            p.start()
-            self.addCleanup(p.stop)
+        p = patch.object(server, "DATA_DIR", server.ASSETS_DIR.parent)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def of(self, name):
+        return next(a for a in self.accounts.all() if a["username"] == name)
+
+    def opens(self, name, password):
+        """能不能用这个密码登录。"""
+        try:
+            return bool(self.accounts.login(name, password, "test"))
+        except server.APIError:
+            return False
 
     def admin(self, method, path, data=None):
         status, body = self.request(method, "admin/" + path, data, user="admin")
@@ -132,7 +91,7 @@ class MemberTests(HTTPTests):
         for method, path in (("GET", "members"), ("POST", "members"), ("PUT", "members/u1"), ("DELETE", "members/u1"), ("DELETE", "members/u1/data"), ("PUT", "monthly")):
             self.assertEqual(self.request(method, "admin/" + path, {}, user="u1")[0], 403)
             self.assertEqual(self.request(method, "admin/" + path, {}, user="nobody")[0], 401)
-        self.assertEqual(self.accounts.of("u1")["status"], "active")
+        self.assertEqual(self.of("u1")["status"], "active")
         self.assertEqual(self.request("POST", "admin/members", {}, user="admin", origin="https://evil.example")[0], 403)
 
     def test_list_has_numbers_only(self):
@@ -152,8 +111,8 @@ class MemberTests(HTTPTests):
         self.assertEqual(status, 200, body)
         self.assertNotIn("secret-pass", json.dumps(body))
         self.assertNotIn("new-1", json.dumps(body))
-        self.assertEqual(self.accounts.of("Amy")["status"], "active")
-        self.assertEqual(self.accounts.passwords["id-Amy"], "secret-pass")
+        self.assertEqual(self.of("Amy")["status"], "active")
+        self.assertTrue(self.opens("amy", "secret-pass"))
         self.assertEqual(self.gateway.daily, {"amy@studio.local": 5})
         self.assertEqual(server.comfy_token_for("Amy"), "new-1")
         self.assertEqual({k: self.member("Amy")[k] for k in ("name", "gpuDaily", "apiDaily", "status")}, {"name": "小艾", "gpuDaily": 5, "apiDaily": None, "status": "active"})
@@ -169,7 +128,7 @@ class MemberTests(HTTPTests):
             self.assertEqual(self.admin("PUT", "members/u1", body)[0], 400)
         for limit in (0, None, "9", 10001):
             self.assertEqual(self.admin("PUT", "monthly", {"limit": limit})[0], 400)
-        self.assertEqual((len(self.accounts.users), self.gateway.daily, self.gateway.monthly), (2, {}, 150))
+        self.assertEqual((len(self.accounts.all()), self.gateway.daily, self.gateway.monthly), (2, {}, 150))
         self.assertEqual(self.admin("PUT", "monthly", {"limit": 90})[1]["monthly"]["limit"], 90)
 
     def test_gate_down_while_creating_can_be_finished_later(self):
@@ -177,15 +136,15 @@ class MemberTests(HTTPTests):
         status, body = self.add()
         self.assertEqual(status, 502)
         self.assertIn("启用", body["error"]["message"])
-        self.assertEqual(self.accounts.of("Amy")["status"], "disabled")
+        self.assertEqual(self.of("Amy")["status"], "disabled")
         self.gateway.down = False
-        self.assertEqual(self.admin("PUT", "members/id-Amy", {"status": "active"})[0], 200)
-        self.assertEqual((self.accounts.of("Amy")["status"], self.gateway.daily["amy@studio.local"]), ("active", 5))
+        self.assertEqual(self.admin("PUT", f"members/{self.of('Amy')['id']}", {"status": "active"})[0], 200)
+        self.assertEqual((self.of("Amy")["status"], self.gateway.daily["amy@studio.local"]), ("active", 5))
 
     def test_disable_and_enable_keep_identity(self):
         self.draw()
         self.assertEqual(self.admin("PUT", "members/u1", {"status": "disabled"})[0], 200)
-        self.assertEqual(self.accounts.of("u1")["status"], "disabled")
+        self.assertEqual(self.of("u1")["status"], "disabled")
         self.assertIsNone(server.comfy_token_for("u1"))  # 不退回旧配置里的令牌
         self.assertNotIn("fixture-only", self.gateway.tokens)
         self.assertEqual(server.DB.list_jobs("u1")[0]["status"], "cancelled")
@@ -197,7 +156,7 @@ class MemberTests(HTTPTests):
         self.member("u1")
         self.gateway.down = True
         self.assertEqual(self.admin("PUT", "members/u1", {"status": "disabled"})[0], 200)
-        self.assertEqual(self.accounts.of("u1")["status"], "disabled")
+        self.assertEqual(self.of("u1")["status"], "disabled")
         self.assertIn("fixture-only", self.gateway.tokens)
         self.gateway.down = False
         self.assertEqual(self.member("u1")["status"], "disabled")
@@ -206,24 +165,55 @@ class MemberTests(HTTPTests):
     def test_admin_account_is_protected(self):
         for method, path, body in (("PUT", "members/admin", {"status": "disabled"}), ("PUT", "members/admin", {"password": "new-password"}), ("DELETE", "members/admin", None)):
             self.assertEqual(self.admin(method, path, body)[0], 400)
-        self.assertEqual(self.accounts.of("admin")["status"], "active")
+        self.assertEqual(self.of("admin")["status"], "active")
         self.assertEqual(self.admin("PUT", "members/admin", {"name": "老板", "gpuDaily": 50})[0], 200)
-        self.assertEqual((self.accounts.of("admin")["displayName"], self.gateway.daily), ("老板", {"boss@example.com": 50}))
+        self.assertEqual((self.of("admin")["name"], self.gateway.daily), ("老板", {"boss@example.com": 50}))
 
     def test_edit_name_password_and_limits(self):
         self.assertEqual(self.admin("PUT", "members/u1", {"name": "老王", "password": "another-pass", "gpuDaily": None, "apiDaily": 0})[0], 200)
-        self.assertEqual((self.accounts.of("u1")["displayName"], self.accounts.passwords["u1"]), ("老王", "another-pass"))
+        self.assertEqual((self.of("u1")["name"], self.opens("u1", "another-pass"), self.opens("u1", "u1-old-pass")), ("老王", True, False))
         self.assertEqual({k: self.member("u1")[k] for k in ("gpuDaily", "apiDaily")}, {"gpuDaily": None, "apiDaily": 0})
         self.assertEqual(self.gateway.daily, {"u1@old.local": None})
         self.assertEqual(self.admin("PUT", "members/nobody", {"name": "x"})[0], 404)
 
-    def test_login_service_errors_are_readable(self):
-        self.accounts.fail = (400, {"msg": "用户名已存在"})
-        self.assertEqual(self.admin("GET", "members"), (400, {"error": {"code": "account_refused", "message": "用户名已存在"}}))
-        self.accounts.fail = (500, {"msg": "内部错误 password_hash"})
-        status, body = self.admin("GET", "members")
-        self.assertEqual(status, 502)
-        self.assertNotIn("password_hash", json.dumps(body))
+    def test_members_work_without_a_gate(self):
+        server.SECRETS, self.comfy.side_effect = {}, AssertionError("no gate")
+        self.assertEqual(self.add()[0], 200)
+        amy = f"members/{self.of('Amy')['id']}"
+        self.assertEqual((self.of("Amy")["status"], server.comfy_token_for("Amy")), ("active", None))
+        for body in ({"gpuDaily": 3}, {"status": "disabled"}, {"status": "active"}):
+            self.assertEqual(self.admin("PUT", amy, body)[0], 200)
+        self.assertEqual([self.admin("DELETE", amy + tail)[0] for tail in ("", "/data")], [200, 200])
+        self.assertIsNone(self.member("Amy"))
+
+    def test_missing_admin_token_does_not_skip_the_gate(self):
+        """管理员令牌临时丢了：在网关有过身份的人不能当成“没接网关”。"""
+        full, self.gateway.jobs["u1@old.local"] = server.SECRETS, 3
+        self.admin("PUT", "members/u1", {"name": "老王", "gpuDaily": 4})
+        server.SECRETS = {"comfy_tokens": {"u1": "fixture-only"}}
+        self.assertEqual(self.admin("PUT", "members/u1", {"status": "disabled"})[0], 200)
+        self.assertEqual(self.admin("PUT", "members/u1", {"status": "active"})[0], 502)
+        self.assertEqual(self.of("u1")["status"], "disabled")
+        server.SECRETS = full
+        self.assertEqual(self.admin("DELETE", "members/u1")[0], 200)
+        self.assertNotIn("fixture-only", self.gateway.tokens)
+        server.SECRETS = {}
+        self.assertEqual(self.admin("DELETE", "members/u1/data")[0], 502)
+        self.assertEqual((self.gateway.jobs["u1@old.local"], len(server.DB.list_canvases("u1"))), (3, 1))
+        server.SECRETS = full
+        self.assertEqual(self.admin("DELETE", "members/u1/data")[0], 200)
+        self.assertEqual(self.gateway.jobs["u1@old.local"], 0)
+
+    def test_listing_does_not_revoke_someone_just_enabled(self):
+        self.gateway.down = True
+        self.admin("PUT", "members/u1", {"status": "disabled"})  # 令牌还没收回
+        self.gateway.down = False
+        stale = self.accounts.all()
+        self.assertEqual(self.admin("PUT", "members/u1", {"status": "active"})[0], 200)
+        token = server.comfy_token_for("u1")
+        with patch("accounts.Accounts.all", return_value=stale):
+            self.assertEqual(self.admin("GET", "members")[0], 200)
+        self.assertEqual((server.comfy_token_for("u1"), token in self.gateway.tokens), (token, True))
 
     def test_delete_keeps_work_until_purged(self):
         (server.ASSETS_DIR / "u1").mkdir()
@@ -235,7 +225,7 @@ class MemberTests(HTTPTests):
         self.assertEqual(self.admin("DELETE", "members/u1/data")[0], 400)  # 没删除账号不能清
         self.assertEqual(self.admin("DELETE", "members/u1")[0], 200)
         gone = self.member("u1")
-        self.assertEqual((gone["status"], gone["canvases"], self.accounts.of("u1")["status"]), ("deleted", 1, "disabled"))
+        self.assertEqual((gone["status"], gone["canvases"], self.of("u1")["status"]), ("deleted", 1, "disabled"))
         self.assertIsNone(server.comfy_token_for("u1"))
         self.gateway.jobs["u1@old.local"] = 45
         self.assertEqual(self.admin("DELETE", "members/u1/data")[0], 200)
@@ -250,13 +240,13 @@ class MemberTests(HTTPTests):
 
     def test_username_is_free_again_after_purge(self):
         self.add()
-        self.admin("DELETE", "members/id-Amy")
+        self.admin("DELETE", f"members/{self.of('Amy')['id']}")
         status, body = self.add()
         self.assertEqual(status, 409)
         self.assertIn("恢复", body["error"]["message"])
-        self.admin("DELETE", "members/id-Amy/data")
+        self.admin("DELETE", f"members/{self.of('Amy')['id']}/data")
         self.assertEqual(self.add(name="新人", password="brand-new-pass", gpuDaily=7)[0], 200)
-        self.assertEqual((self.member("Amy")["name"], self.member("Amy")["gpuDaily"], self.accounts.passwords["id-Amy"]), ("新人", 7, "brand-new-pass"))
+        self.assertEqual((self.member("Amy")["name"], self.member("Amy")["gpuDaily"], self.opens("Amy", "brand-new-pass")), ("新人", 7, True))
         self.assertEqual(self.gateway.tokens[server.comfy_token_for("Amy")], "amy@studio.local")
 
     def test_deleted_member_can_be_restored(self):

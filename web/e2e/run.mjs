@@ -106,7 +106,7 @@ scenario('登录', async ({ page, check, shot, be, ready }) => {
     await page.reload(); await ready(); check('刷新后仍是登录状态', true)
     await node(page, 'text').getByLabel('文本内容').fill('退出前刚写的字')
     await page.getByLabel('账号：朋友01').click(); await page.getByRole('button', { name: '退出登录' }).click(); await form.waitFor()
-    check('退出后回到登录页', be.sent('POST', '/api/auth/logout').length === 1); check('退出前先存好改动', be.users.friend01.data.canvases.get('friend01-c1').nodes[0].text === '退出前刚写的字')
+    check('退出后回到登录页', be.sent('POST', '/_studio/auth/logout').length === 1); check('退出前先存好改动', be.users.friend01.data.canvases.get('friend01-c1').nodes[0].text === '退出前刚写的字')
     await page.reload(); await form.waitFor(); check('退出后刷新仍在登录页', true)
     // 换账号：看不到前一个人的内容
     await page.getByLabel('用户名').fill('admin'); await page.getByLabel('密码').fill('pw-admin'); await form.click(); await ready()
@@ -165,7 +165,7 @@ scenario('账号管理读取失败', async ({ page, check, be, shot }) => {
 scenario('修改密码', async ({ page, check, shot, be, ready }) => {
     await page.getByLabel('账号：朋友01').click(); check('成员看不到账号管理', (await page.getByRole('button', { name: '账号管理' }).count()) === 0); check('成员看得到自己的限额', await until(async () => /3 \/ 30 张/.test(await page.getByTestId('quota').innerText())))
     await page.getByRole('button', { name: '修改密码' }).click(); const dlg = page.getByRole('dialog', { name: '修改密码' }); const go = dlg.getByRole('button', { name: '修改密码' }); const fill = async (a, b, c) => { await dlg.getByLabel('当前密码').fill(a); await dlg.getByLabel('新密码', { exact: true }).fill(b); await dlg.getByLabel('再填一次新密码').fill(c); await go.click() }
-    await fill('pw-friend', 'short', 'short'); check('太短不发送', await dlg.getByText('新密码至少 8 位').isVisible()); await fill('pw-friend', 'long-enough', 'long-enougH'); check('两次不一样不发送', await dlg.getByText('两次填的新密码不一样').isVisible() && be.sent('POST', '/api/auth/profile/password').length === 0)
+    await fill('pw-friend', 'short', 'short'); check('太短不发送', await dlg.getByText('新密码至少 8 位').isVisible()); await fill('pw-friend', 'long-enough', 'long-enougH'); check('两次不一样不发送', await dlg.getByText('两次填的新密码不一样').isVisible() && be.sent('POST', '/_studio/auth/password').length === 0)
     await fill('wrong', 'long-enough', 'long-enough'); check('当前密码不对时不会被踢出去', await until(() => dlg.getByText('当前密码不正确').isVisible()) && await page.getByTestId('stage').isVisible()); await page.waitForTimeout(250); await shot('password')
     await fill('pw-friend', 'long-enough', 'long-enough'); check('改好后回到登录页并说明', await until(() => page.getByText('密码改好了，请用新密码登录').isVisible()) && (await page.getByTestId('stage').count()) === 0); await shot('password-done')
     await page.getByLabel('用户名').fill('friend01'); await page.getByLabel('密码').fill('long-enough'); await page.keyboard.press('Enter'); await ready(); check('新密码能登录', true)
@@ -176,7 +176,7 @@ const refused = (name, setup, text) => scenario(name, async ({ page, check, shot
     check('不拿示例内容顶替', (await page.locator('[data-node-id]').count()) === 0 && (await page.getByTestId('stage').count()) === 0); await shot(name)
     be.fail = {}; await page.getByRole('button', { name: '再试一次' }).click(); await ready(); check('恢复后能重试进入', true)
   }, { setup })
-refused('没有后端', (be) => (be.fail['GET /api/auth/session'] = { html: true }), '画布服务可能还没有启动')
+refused('没有后端', (be) => (be.fail['GET /_studio/auth/session'] = { html: true }), '画布服务可能还没有启动')
 refused('画布读取失败', (be) => (be.fail['GET /_studio/canvases'] = { status: 500, message: '画布数据库暂时打不开' }), '画布数据库暂时打不开')
 
 scenario('部分失败', async ({ page, check, shot, be, data, ready }) => {

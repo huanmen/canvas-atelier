@@ -24,8 +24,7 @@ export const obj = (v: unknown): Json => (v && typeof v === 'object' && !Array.i
 
 function messageIn(json: Json) {
   const error = json.error
-  // 登录服务把原因放在 msg 里
-  const message = obj(error).message ?? (typeof error === 'string' ? error : (json.message ?? json.msg))
+  const message = obj(error).message ?? (typeof error === 'string' ? error : json.message)
   return typeof message === 'string' ? message.trim() : ''
 }
 

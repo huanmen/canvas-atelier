@@ -24,7 +24,6 @@
 
 ```
 浏览器 ──► Caddy ──┬─► 网页静态文件              web/
-                  ├─► /api/*      影策（登录和账号）    另行安装
                   └─► /_studio/*  后端适配器          server/ ──► 外部生图、对话接口
                                      │
                                      └─► 显卡网关      gateway/ ──► 云端显卡上的 ComfyUI
@@ -33,11 +32,9 @@
 | 目录 | 内容 |
 | --- | --- |
 | `web/` | 网页。React 19、TypeScript、Vite、Tailwind 4、zustand |
-| `server/` | 后端适配器。Python 标准库加 Pillow，数据放 SQLite |
+| `server/` | 后端适配器：登录和账号、画布、任务、模型接口。Python 标准库加 Pillow 和 bcrypt，数据放 SQLite |
 | `gateway/` | 盖在 comfy-colab-kit 上的改动：按人隔离、排队自动开机、限额、等待时间、节点编辑器 |
 | `docs/` | 部署说明和术语表 |
-
-登录和账号由开源项目[影策 open-ai-canvas](https://github.com/ddcat-ai/open-ai-canvas)保管，本项目只调用它的接口，不包含它的代码。
 
 ## 先在本机看看
 

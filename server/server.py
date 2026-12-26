@@ -1,6 +1,6 @@
 """Studio Adapter HTTP server (127.0.0.1:18091).
 
-Bridges studio.example.com (Yingce auth session) <-> ComfyUI single-L4 gate
+Bridges studio.example.com <-> ComfyUI single-L4 gate
 and external OpenAI-compatible APIs with strict 5-user isolation.
 """
 from __future__ import annotations
@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import waiting
+from accounts import Accounts, set_cookie, token_in
 from ai_client import UpstreamError, call_chat, call_external_image, fetch_models, probe_tools
 from db import StudioDB
 from workflows import build_comfy_prompt, build_cutout, build_edit, build_control, build_upscale, clean_edit_prompt, CONTROLS, EDIT_MODELS, MAX_REFS, TOOLS, ToolError, upscale_multiplier, is_shared_source, SHARED_MODELS, KREA_TEMPLATES, REFERENCE_TEMPLATE
@@ -40,7 +41,6 @@ log = logging.getLogger("studio-adapter")
 
 LISTEN_HOST = os.environ.get("STUDIO_ADAPTER_HOST", "127.0.0.1")
 LISTEN_PORT = int(os.environ.get("STUDIO_ADAPTER_PORT", "18091"))
-YINGCE_INTERNAL = os.environ.get("YINGCE_INTERNAL_URL", "http://127.0.0.1:18090").rstrip("/")
 COMFY_INTERNAL = os.environ.get("COMFY_INTERNAL_URL", "http://127.0.0.1:18081").rstrip("/")
 DATA_DIR = Path(os.environ.get("STUDIO_ADAPTER_DATA", "/var/lib/studio-adapter"))
 SECRETS_FILE = Path(os.environ.get("STUDIO_ADAPTER_SECRETS", "/etc/studio-adapter/secrets.json"))
@@ -64,35 +64,16 @@ if SECRETS.get("seed_channels"):
     DB.seed_public_channels(SECRETS["seed_channels"])
 
 
-def verify_yingce_session(cookie_header: str) -> dict[str, Any] | None:
-    """Validate incoming open_ai_canvas_session cookie directly against Yingce backend."""
-    if not cookie_header or "open_ai_canvas_session" not in cookie_header:
-        return None
-    req = urllib.request.Request(
-        YINGCE_INTERNAL + "/api/auth/session",
-        headers={"Cookie": cookie_header, "Accept": "application/json"},
-        method="GET",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            payload = json.loads(resp.read().decode("utf-8", "replace"))
-    except Exception:
-        return None
-    data = payload.get("data") if isinstance(payload, dict) else None
-    user = data.get("user") if isinstance(data, dict) else None
-    if not isinstance(user, dict) or not user.get("id") or not user.get("username"):
-        return None
-    return {
-        "id": str(user["id"]),
-        "username": str(user["username"]),
-        "displayName": str(user.get("displayName") or user["username"]),
-        "role": "admin" if user.get("role") == "admin" else "friend",
-        "isAdmin": user.get("role") == "admin",
-    }
+def accounts() -> Accounts:
+    return Accounts(DB)
+
+
+def signed_in(cookie_header: str) -> dict[str, Any] | None:
+    return accounts().user_of(token_in(cookie_header))
 
 
 def members() -> Members:
-    return Members(DB, SECRETS, comfy_request, YINGCE_INTERNAL, DATA_DIR, ASSETS_DIR, WORKS_DIR)
+    return Members(DB, SECRETS, comfy_request, DATA_DIR, ASSETS_DIR, WORKS_DIR)
 
 
 def gallery() -> Gallery:
@@ -671,21 +652,30 @@ class StudioHandler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
         super().end_headers()
 
-    def _skip(self, size: int) -> bool:
-        before = self.connection.gettimeout()
+    def _read_within(self, size: int, seconds: float) -> bytes | None:
+        """在限定的总时间里读完，一点一点慢慢发的也不等。没读完返回 None。"""
+        before, end, got = self.connection.gettimeout(), time.monotonic() + seconds, b""
         try:
-            self.connection.settimeout(2)
-            return len(self.rfile.read(size)) == size
+            while len(got) < size:
+                self.connection.settimeout(max(0.01, end - time.monotonic()))
+                part = self.rfile.read1(size - len(got))
+                if not part or time.monotonic() > end:
+                    return None
+                got += part
+            return got
         except OSError:
-            return False
+            return None
         finally:
             self.connection.settimeout(before)
+
+    def _skip(self, size: int) -> bool:
+        return self._read_within(size, 2) is not None
 
     def log_message(self, fmt: str, *args: Any) -> None:
         # Request lines can contain caller-provided credentials in query strings.
         log.info("request completed from %s", self.client_address[0])
 
-    def _send_json(self, code: int, data: Any) -> None:
+    def _send_json(self, code: int, data: Any, cookie: str | None = None) -> None:
         secrets = getattr(self, "_response_secrets", [])
         user = getattr(self, "_response_user", None)
         aliases = {}
@@ -724,6 +714,8 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "private, no-store")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(raw)
 
@@ -735,7 +727,7 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _read_json(self, max_bytes: int = 25 * 1024 * 1024) -> dict[str, Any]:
+    def _read_json(self, max_bytes: int = 25 * 1024 * 1024, seconds: float | None = None) -> dict[str, Any]:
         if self.headers.get("Transfer-Encoding"):
             self.close_connection = True
             raise ValueError("不支持 Transfer-Encoding")
@@ -744,7 +736,10 @@ class StudioHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             raise ValueError("请求体过大")
         self._unread = 0
-        raw = self.rfile.read(cl) if cl > 0 else b"{}"
+        raw = b"{}" if cl == 0 else self.rfile.read(cl) if seconds is None else self._read_within(cl, seconds)
+        if raw is None:
+            self.close_connection = True
+            raise APIError(408, "too_slow", "请求没有发完，请再试一次")
         value = json.loads(raw.decode("utf-8"))
         if not isinstance(value, dict):
             raise ValueError("请求体必须为 JSON 对象")
@@ -838,20 +833,20 @@ class StudioHandler(BaseHTTPRequestHandler):
         try:
             if not user["isAdmin"]:
                 raise APIError(403, "admin_required", "只有管理员能管理账号")
-            m, cookie, method = members(), self.headers.get("Cookie", ""), self.command
+            m, method = members(), self.command
             if method == "GET" and what == "members":
                 pass
             elif method == "PUT" and what == "monthly":
                 m.set_monthly(user, self._read_json(4096))
             elif method == "POST" and what == "members":
-                m.create(user, cookie, self._read_json(4096))
+                m.create(user, self._read_json(4096))
             elif method == "PUT" and member_id and not data:
-                m.update(user, cookie, member_id, self._read_json(4096))
+                m.update(user, member_id, self._read_json(4096))
             elif method == "DELETE" and member_id:
-                (m.purge if data else m.delete)(user, cookie, member_id)
+                (m.purge if data else m.delete)(user, member_id)
             else:
                 raise APIError(405, "method_not_allowed", "请求方法不支持")
-            self._send_json(200, m.overview(user, cookie))
+            self._send_json(200, m.overview(user))
         except APIError as e:
             self._send_json(e.status, {"error": {"code": e.code, "message": str(e)}})
         except (ValueError, TypeError, KeyError):
@@ -902,8 +897,45 @@ class StudioHandler(BaseHTTPRequestHandler):
             self._send_json(500, {"error": {"code": "failed", "message": "没有办成，请稍后再试"}})
         return True
 
+    def _auth_route(self, path: str) -> bool:
+        """登录、退出、改密码。这几个不要求已经登录。"""
+        if not path.startswith("/_studio/auth/"):
+            return False
+        what, book, token = (self.command, path.rsplit("/", 1)[1]), accounts(), token_in(self.headers.get("Cookie"))
+        secure = self.headers.get("X-Forwarded-Proto") == "https"
+        # 前面的 Caddy 会把来访地址写在最后一个
+        ip = (self.headers.get("X-Forwarded-For") or self.client_address[0]).rsplit(",", 1)[-1].strip()
+        try:
+            user = signed_in(self.headers.get("Cookie", ""))
+            if what == ("GET", "session"):
+                self._send_json(200, {"user": user}, set_cookie(token, secure) if user and token and book.renew(token) else None)
+            elif what == ("POST", "login"):
+                body = self._read_json(4096, 10)
+                fresh = book.login(body.get("username"), body.get("password"), ip)
+                book.logout(token)
+                self._send_json(200, {"user": book.user_of(fresh)}, set_cookie(fresh, secure))
+            elif what == ("POST", "logout"):
+                book.logout(token)
+                self._send_json(200, {"ok": True}, set_cookie(None, secure))
+            elif what == ("POST", "password"):
+                if not user:
+                    raise APIError(401, "unauthorized", "登录已过期，请重新登录")
+                body = self._read_json(4096, 10)
+                book.change_password(user, body.get("currentPassword"), body.get("newPassword"), ip)
+                self._send_json(200, {"ok": True}, set_cookie(None, secure))
+            else:
+                raise APIError(404, "not_found", "接口不存在")
+        except APIError as e:
+            self._send_json(e.status, {"error": {"code": e.code, "message": str(e)}})
+        except (ValueError, TypeError):
+            self._send_json(400, {"error": {"code": "bad_request", "message": "填写的内容有问题，请检查后再试"}})
+        except Exception as e:
+            log.warning("auth request failed (%s)", type(e).__name__)
+            self._send_json(500, {"error": {"code": "failed", "message": "没有办成，请稍后再试"}})
+        return True
+
     def _require_user(self) -> dict[str, Any] | None:
-        user = verify_yingce_session(self.headers.get("Cookie", ""))
+        user = signed_in(self.headers.get("Cookie", ""))
         if not user:
             self._send_json(401, {"error": {"code": "unauthorized", "message": "请先登录账号"}})
             return None
@@ -928,6 +960,9 @@ class StudioHandler(BaseHTTPRequestHandler):
 
         if path == "/_studio/healthz":
             self._send_json(200, {"ok": True, "service": "studio-comfy-adapter"})
+            return
+
+        if self._auth_route(path):
             return
 
         user = self._require_user()
@@ -1118,10 +1153,12 @@ class StudioHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if not self._require_origin():
             return
+        path = urllib.parse.urlsplit(self.path).path
+        if self._auth_route(path):
+            return
         user = self._require_user()
         if not user:
             return
-        path = urllib.parse.urlsplit(self.path).path
 
         if self._service_route(user, path) or self._member_route(user, path) or self._library_route(user, path):
             return
